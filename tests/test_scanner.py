@@ -402,6 +402,35 @@ def test_the_explore_lane_is_idle_while_paused_or_out_of_budget(app, google, sto
     assert google.sweeps == []
 
 
+def test_the_skiplagged_lane_sweeps_two_gateways_then_runs_one_arm(app, skiplagged):
+    watch_tokyo_from_san_diego(app)
+    scanner = Scanner(app)
+    assert [scanner.skiplagged_step() for _ in range(3)] == [True, True, True]
+    first, second = skiplagged.calls[:2]
+    assert {first[:2], second[:2]} == {("LAX", "NRT"), ("SAN", "NRT")}
+    assert probe_purposes(app) == ["sentinel", "sentinel", "scan"]
+
+
+def test_a_collapse_at_a_gateway_is_raised_once_for_its_cheapest_fare(app, skiplagged):
+    watch_tokyo_from_san_diego(app)
+    prices = (61.0, 60.0, 900.0)
+    skiplagged.outcome = Findings([quote(price, source="skiplagged") for price in prices], [])
+    Scanner(app).skiplagged_step()
+    (hit,) = app.db.query("SELECT id, price FROM sentinel_hit")
+    assert hit["price"] == 60.0
+    assert jobs.progress(app.db, f"sentinel:{hit['id']}").queued == 3
+
+
+def test_a_gateway_that_could_not_be_swept_makes_way_for_the_next(app, skiplagged):
+    watch_tokyo_from_san_diego(app)
+    skiplagged.outcome = TIMED_OUT
+    scanner = Scanner(app)
+    assert scanner.skiplagged_step()
+    assert scanner.skiplagged_step()
+    first, second = skiplagged.calls
+    assert first[0] != second[0]
+
+
 def test_a_queued_hidden_city_lookup_stores_the_fares_and_hidden_fares_it_finds(app, skiplagged):
     ticketed = HiddenCityQuote("SAN", "SEA", "PDX", DEPART, 60.0, 100.0, "AS", "")
     skiplagged.outcome = Findings([quote(95.0, "SEA", source="skiplagged")], [ticketed])
@@ -421,8 +450,9 @@ def test_a_hidden_city_lookup_that_fails_is_marked_failed(app, skiplagged):
     assert job_states(app) == {f"skiplag:SAN-SEA:{DEPART}": "failed"}
 
 
-def test_with_no_lookup_queued_the_skiplagged_lane_runs_one_of_its_arms(app, skiplagged):
+def test_without_sentinel_origins_the_skiplagged_lane_runs_one_of_its_arms(app, skiplagged):
     watch_tokyo_from_san_diego(app)
+    app.settings.update({"sentinel.origins": ""})
     assert Scanner(app).skiplagged_step()
     (call,) = skiplagged.calls
     assert call[0] == "SAN"

@@ -142,7 +142,8 @@ def test_collapses_of_the_last_week_are_listed_newest_first(app, client):
 
 def test_the_sweep_has_no_age_until_every_slot_has_been_swept(app, client):
     app.settings.update({"sentinel.origins": "LAX"})
-    slots = sentinel.slots(app.settings)
+    store_row(app, "watch_group", name="Japan", role="destination", spec="NRT, KIX")
+    slots = sentinel.gateway_slots(app)
     assert client.get("/api/collapses").json() == {"hits": [], "cycle_age_s": None}
     for slot in slots[1:]:
         sentinel.mark_run(app.db, slot, swept=True)

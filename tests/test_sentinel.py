@@ -2,7 +2,7 @@ from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.providers import Quote, SearchRequest
 from flighty.scan import sentinel
 from flighty.scan.jobs import FinishedSearch
-from stored import store_row
+from stored import store_fare, store_row
 
 WEIGHTS = (("AS", 3.0), ("EU", 1.0))
 
@@ -107,6 +107,19 @@ def test_slots_take_the_weight_of_the_heaviest_group_watched_in_their_region(app
     )
     store_row(app, "watch_group", name="Home", role="origin", spec="SEA", weight=5.0)
     interest = sentinel.interest_by_region(app)
-    weights = {slot.region: slot.weight for slot in sentinel.slots(app.settings, interest)}
+    weights = {slot.target: slot.weight for slot in sentinel.slots(app.settings, interest)}
     assert interest == {"AS": 3.0}
     assert (weights["AS"], weights["EU"], weights["NA"]) == (3.0, 1.0, 1.0)
+
+
+def test_the_busiest_airports_of_each_enabled_group_are_gateways(app):
+    app.settings.update({"sentinel.origins": "LAX, SEA", "sentinel.gateways": 1})
+    store_fare(app, destination="KIX")
+    store_row(app, "watch_group", name="Japan", role="destination", spec="NRT, KIX", weight=2.0)
+    store_row(app, "watch_group", name="Osaka", role="destination", spec="KIX", weight=3.0)
+    store_row(app, "watch_group", name="Seattle", role="destination", spec="SEA", weight=1.0)
+    store_row(
+        app, "watch_group", name="Paris", role="destination", spec="CDG", weight=4.0, enabled=0
+    )
+    slots = {(slot.origin, slot.target): slot.weight for slot in sentinel.gateway_slots(app)}
+    assert slots == {("LAX", "KIX"): 3.0, ("LAX", "SEA"): 1.0, ("SEA", "KIX"): 3.0}

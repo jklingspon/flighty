@@ -38,6 +38,7 @@ export const SETTING_NOTES: Record<string, string> = {
   'alert.silence_after_min': 'minutes without an answer from a source before a warning is sent',
   'audit.min_match_rate': 'share of live checks a source must pass to stay trusted',
   'sentinel.origins': 'airports the world sweep leaves from',
+  'sentinel.gateways': 'airports of each destination group swept through Skiplagged',
   'hunt.searches_per_round': 'searches per round for each watched trip',
   'split.hubs': 'hubs tried for separate-ticket detours',
   'tips.enabled': 'read published deals',

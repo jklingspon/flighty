@@ -13,7 +13,7 @@
   const sweepNote = $derived(
     sweep.value.cycle_age_s === null
       ? 'first world sweep still running'
-      : `whole world last swept within ${timeSpan(sweep.value.cycle_age_s)}`,
+      : `your destinations last swept within ${timeSpan(sweep.value.cycle_age_s)}`,
   );
 
   function confirmation(hit: Collapse): string {

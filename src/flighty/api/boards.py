@@ -70,7 +70,7 @@ def collapse_board(app: App) -> schemas.CollapseSweep:
         f"SELECT {SentinelHit.columns()} FROM sentinel_hit WHERE at > ? ORDER BY at DESC LIMIT ?",
         (now() - COLLAPSES_SHOWN_FOR_S, COLLAPSES_SHOWN),
     )
-    cycle_age_s = sentinel.oldest_sweep_age_s(app.db, sentinel.slots(app.settings))
+    cycle_age_s = sentinel.oldest_sweep_age_s(app.db, sentinel.gateway_slots(app))
     return schemas.CollapseSweep(
         hits=[_collapse(app, hit) for hit in hits], cycle_age_s=cycle_age_s
     )

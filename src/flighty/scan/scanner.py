@@ -11,7 +11,7 @@ from flighty.analysis.audit import AuditedFare
 from flighty.app import App
 from flighty.clock import now
 from flighty.geo.groups import load_groups
-from flighty.providers import ECONOMY, ExploreRequest, Findings, SearchRequest
+from flighty.providers import ECONOMY, ExploreRequest, Findings, SearchRequest, cheapest_only
 from flighty.scan import flight_log, hidden_trips, hunts, intake, jobs, sentinel, split, way_back
 from flighty.scan.arms import (
     EXPLORE,
@@ -42,7 +42,7 @@ IDLE_WAIT_S = 5.0
 MAX_THROTTLE_WAIT_S = 2.0
 STOP_WAIT_S = 10.0
 ARM_REFRESH_S = 600
-EXPLORE_TURNS_PER_ARM = 3
+SWEEP_TURNS_PER_ARM = 3
 LANE_STALLED_AFTER_S = 900.0
 SEARCH_RECORDERS = (
     sentinel.record,
@@ -75,6 +75,7 @@ class Scanner:
         self._arms_lock = threading.Lock()
         self._maintenance = Maintenance(app)
         self._explore_turns = 0
+        self._skiplagged_turns = 0
         self._t_last_progress: dict[str, float] = {}
 
     def start(self) -> None:
@@ -131,7 +132,7 @@ class Scanner:
         if self._prober.budget_spent() or not self._app.settings.get("scan.enabled"):
             return False
         self._explore_turns += 1
-        if self._explore_turns % EXPLORE_TURNS_PER_ARM == 0:
+        if self._explore_turns % SWEEP_TURNS_PER_ARM == 0:
             return self._run_next_arm(EXPLORE_LANE)
         return self._run_sentinel()
 
@@ -139,6 +140,12 @@ class Scanner:
         job = jobs.next_skiplagged_job(self._app.db)
         if job:
             self._run_skiplagged_job(job)
+            return True
+        if not self._app.settings.get("scan.enabled"):
+            return False
+        self._skiplagged_turns += 1
+        is_arm_turn = self._skiplagged_turns % SWEEP_TURNS_PER_ARM == 0
+        if not is_arm_turn and self._sweep_next_gateway():
             return True
         return self._run_next_arm("skiplagged")
 
@@ -214,7 +221,7 @@ class Scanner:
             return False
         request = ExploreRequest(
             slot.origin,
-            slot.region,
+            slot.target,
             sentinel.random_departure(app.settings),
             app.settings.get("trip.max_stops"),
             slot.cabin,
@@ -228,6 +235,23 @@ class Scanner:
         if slot.cabin == ECONOMY:
             intake.absorb(app, findings)
             intake.follow_up_round_trips(app, findings.quotes)
+        return True
+
+    def _sweep_next_gateway(self) -> bool:
+        app = self._app
+        slot = sentinel.next_slot(app.db, sentinel.gateway_slots(app))
+        if slot is None:
+            return False
+        route = (slot.origin, slot.target)
+        depart_date = sentinel.random_departure(app.settings)
+        findings = self._prober.run(skiplagged_search_probe(app, route, depart_date, "sentinel"))
+        sentinel.mark_run(app.db, slot, swept=findings is not None)
+        if findings is None:
+            return True
+        for collapse in sentinel.judge_sweep(app, cheapest_only(findings.quotes)):
+            self._raise_collapse(collapse)
+        intake.absorb(app, findings)
+        ingest_hidden(app, findings.hidden)
         return True
 
     def _raise_collapse(self, collapse: sentinel.Collapse) -> None:

@@ -207,7 +207,7 @@ describe('side panes', () => {
     render(Feed);
     await screen.findByText(/Lisbon/);
     const collapses = textOf(pane('price collapses'));
-    expect(collapses).toContain('whole world last swept within 6h');
+    expect(collapses).toContain('your destinations last swept within 6h');
     expect(collapses).toContain(
       '$900 LAX > LIS Lisbon biz, Sat 05/02/26 usually $2,400, live search pending, 2h ago',
     );

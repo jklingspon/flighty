@@ -1,6 +1,7 @@
-"""A sparse, fast sweep of the world through Explore that flags sudden price collapses.
+"""Sparse, fast sweeps that flag sudden price collapses.
 
-Explore prices serve as an index here. A collapse is confirmed by a live search before it counts.
+Explore prices whole regions and Skiplagged the main airports of each destination group. A collapse
+is confirmed by a live search before it counts.
 """
 
 import random
@@ -8,6 +9,7 @@ import statistics
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from flighty.analysis.traffic import busiest_first
 from flighty.app import App
 from flighty.clock import SECONDS_PER_HOUR, SECONDS_PER_MINUTE, days_from_today, now
 from flighty.config import Settings
@@ -66,16 +68,16 @@ SweptRoute = tuple[str, str, str]
 
 @dataclass(frozen=True)
 class Slot:
-    """One origin, region and cabin to sweep. The weight is the interest in the region."""
+    """One origin, target and cabin to sweep. The target is a region or a destination airport."""
 
     origin: str
-    region: str
+    target: str
     cabin: str
     weight: float = UNWEIGHTED
 
     @property
     def key(self) -> str:
-        return f"{self.origin}|{self.region}|{self.cabin}"
+        return f"{self.origin}|{self.target}|{self.cabin}"
 
 
 @dataclass(frozen=True)
@@ -99,13 +101,23 @@ class Collapse:
 
 def slots(settings: Settings, region_weights: Mapping[str, float] | None = None) -> list[Slot]:
     """Every slot of the sentinel origins, weighted by the interest in its region when given."""
-    origins = [code.strip() for code in settings.get("sentinel.origins").split(",") if code.strip()]
     weights = region_weights or {}
     return [
         Slot(origin, region, cabin, weights.get(region, UNWEIGHTED))
-        for origin in origins
+        for origin in _origins(settings)
         for region in REGIONS
         for cabin in CABINS
+    ]
+
+
+def gateway_slots(app: App) -> list[Slot]:
+    """One slot per sentinel origin and main airport of each enabled destination group."""
+    weights = _gateway_weights(app)
+    return [
+        Slot(origin, airport, ECONOMY, weight)
+        for origin in _origins(app.settings)
+        for airport, weight in weights.items()
+        if airport != origin
     ]
 
 
@@ -183,6 +195,24 @@ def oldest_sweep_age_s(db: Database, candidates: list[Slot]) -> int | None:
 def forget_prices_out_of_use(db: Database) -> None:
     """Keeps, per route and cabin, the newest prices that a collapse is judged against."""
     db.execute(DROP_PRICES_OUT_OF_USE, (HISTORY_USED,))
+
+
+def _origins(settings: Settings) -> list[str]:
+    return [code.strip() for code in settings.get("sentinel.origins").split(",") if code.strip()]
+
+
+def _gateway_weights(app: App) -> dict[str, float]:
+    """The busiest airports of every enabled group, each with the weight of its heaviest group."""
+    groups = [group for group in load_groups(app.db, app.index, "destination") if group.enabled]
+    wanted = {code for group in groups for code in group.airports}
+    ranked = busiest_first(app.db, wanted, "destination")
+    per_group = app.settings.get("sentinel.gateways")
+    weights: dict[str, float] = {}
+    for group in groups:
+        gateways = [code for code in ranked if code in group.airports][:per_group]
+        for code in gateways:
+            weights[code] = max(weights.get(code, 0.0), group.weight)
+    return weights
 
 
 def _runs(db: Database) -> dict[str, SlotRun]:

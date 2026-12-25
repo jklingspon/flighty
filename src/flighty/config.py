@@ -38,6 +38,7 @@ DEFAULT_SETTINGS: dict[str, SettingValue] = {
     "alert.silence_after_min": 60,
     "audit.min_match_rate": 0.8,
     "sentinel.origins": "LAX, SAN",
+    "sentinel.gateways": 4,
     "hunt.searches_per_round": 12,
     "split.hubs": (
         "NRT, HND, KIX, ICN, TPE, HKG, MNL, BKK, SIN, KUL, "

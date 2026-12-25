@@ -27,6 +27,7 @@ DISCLAIMER state the consequences.
 The scanner does the following.
 
 - Sweeps one-way fares to every region through Google Flights Explore.
+- Sweeps the main airports of each destination group through Skiplagged about once an hour.
 - Searches exact dates on Google Flights for round trips, watched trips and confirmations.
 - Reads hidden-city fares from Skiplagged.
 - Reads published deals from fare blogs every 2 minutes and searches the same destination from
@@ -212,7 +213,7 @@ expired unconfirmed is the false alarm rate.
 | Google Flights search | Live prices for one route and date pair, through the `fli` library. |
 | Google Flights Explore | Cheapest one-way fare from one origin to every destination in a region. |
 | Google price insight | Typical range of a route and 60 days of prices for a searched trip. |
-| Skiplagged | Fares to anywhere and hidden-city itineraries. |
+| Skiplagged | One-way fares for one route and date, and hidden-city itineraries. Its search to anywhere covers North America only. |
 | Travelpayouts Data API | Cached fares from Aviasales searches. Optional and thin for US origins. |
 | Fare blogs and Bluesky | Published deals. |
 
@@ -276,12 +277,19 @@ and on other airports in the same country, because airline sales span many route
 A mistake fare covers many dates and lives for minutes to hours. A sparse sweep that repeats
 quickly therefore finds it sooner than a dense sweep that repeats slowly.
 
-A slot is an origin (`sentinel.origins`), one of six world regions and a cabin (economy or
-business). Two origins make 24 slots. The sentinel sends one Explore request per slot for a random
-date inside the travel horizon. The next slot is the one with the largest product of age since its
-last answered sweep and the weight of your destination groups in its region. A slot refused within
-the last 5 minutes is passed over. Two of every three Explore requests go to the sentinel. A full
-cycle takes 20 minutes to an hour because Explore refuses many requests.
+The sentinel runs two sweeps from the airports in `sentinel.origins`, each request for a random
+date inside the travel horizon.
+
+| Sweep | Slot | Covers |
+|---|---|---|
+| Explore | An origin, one of six world regions and a cabin (economy or business) | The whole world, while Explore answers |
+| Skiplagged | An origin and one of the busiest airports of a destination group (`sentinel.gateways` per group) | The places you want, in economy |
+
+The next slot of a sweep is the one with the largest product of age since its last answered request
+and the weight of your destination groups there. A slot refused within the last 5 minutes is passed
+over. Two of every three scanning requests to Explore and to Skiplagged go to the sentinel. An
+Explore cycle takes 20 minutes to an hour when Explore answers. A Skiplagged cycle of 108 slots
+takes about an hour at one request every 20 seconds.
 
 Refusals come in runs. After the second refusal in a row the spacing between Explore requests
 grows by half, up to three times the base interval, and it shrinks by a fifth after each answer.
@@ -458,6 +466,7 @@ All settings are edited in the Setup view or through `PUT /api/settings`.
 | `alert.silence_after_min` | 60 | Minutes without a reply from a source before the watchdog fires. |
 | `audit.min_match_rate` | 0.8 | Match rate below which a source is excluded. |
 | `sentinel.origins` | LAX, SAN | Origins of the sentinel sweep. |
+| `sentinel.gateways` | 4 | Airports of each destination group that the Skiplagged sweep covers. |
 | `hunt.searches_per_round` | 12 | Searches per hunt round. |
 | `split.hubs` | 20 hubs | Hubs tried for split tickets. |
 | `tips.enabled` | true | Reads published deals. |
