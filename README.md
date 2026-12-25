@@ -232,8 +232,9 @@ limit.
 
 A source that answers with a block is paused for a minute, and the pause doubles up to an hour while
 the blocks continue. The first requests after a pause are spaced three times as far apart as usual,
-and the spacing shrinks by a fifth with each answer. A source that fails 20 requests in a row is
-tried once an hour until it answers.
+and the spacing shrinks by a fifth with each answer. The length of the next pause falls by a tenth
+with each answer, so a source that blocks every other request still ends up with long pauses. A
+source that fails 20 requests in a row is tried once an hour until it answers.
 
 Explore also refuses with error 9 (FAILED_PRECONDITION), which comes in long runs. On 2026-12-25
 one run lasted 12 hours and ended when the process was restarted. flighty treats error 9 as a
@@ -301,11 +302,12 @@ date of the travel horizon. An Explore or Skiplagged request covers one random d
 | Skiplagged | An origin and one of the busiest airports of a destination group (`sentinel.gateways` per group) | The places you want, in economy |
 
 The next slot of a sweep is the one with the largest product of age since its last answered request
-and the weight of your destination groups there. A slot refused within the last 5 minutes is passed
-over. A continent counts four times its weight in the Kiwi sweep, because a mistake fare is among
-the cheapest fares of its continent. Two of every three scanning requests to Explore and to
-Skiplagged go to the sentinel. An Explore cycle takes 20 minutes to an hour when Explore answers. A
-Skiplagged cycle of 108 slots takes about an hour at one request every 20 seconds.
+and the weight of your destination groups there. A refused slot is passed over for 5 minutes, and
+for up to 80 minutes when it goes on being refused. A continent counts four times its weight in the
+Kiwi sweep, because a mistake fare is among the cheapest fares of its continent. Two of every three
+scanning requests to Explore and to Skiplagged go to the sentinel. An Explore cycle takes 20 minutes
+to an hour when Explore answers. A Skiplagged cycle of 108 slots takes about an hour at one request
+every 20 seconds.
 
 Refusals come in runs. After the second refusal in a row the spacing between Explore requests
 grows by half, up to three times the base interval, and it shrinks by a fifth after each answer.
@@ -421,11 +423,14 @@ with the same signal that fell 10% within 14 days.
 ## SCHEDULING
 
 The scanner divides the search space into slices. A slice is an origin, a destination or region, a
-departure month and a trip type. Thompson sampling picks the next slice. It favours slices that
-recently produced deals or new lows, slices in heavily weighted groups and slices not visited for
-a while.
+departure month and a trip type. The scanner first draws a destination group in proportion to its
+weight, so Europe with 251 airports and Seattle with one get the shares you gave them. Thompson
+sampling then picks a slice within the group. It favours slices that recently produced deals or new
+lows, main airports and slices not visited for a while.
 
-Searches that something else asked for wait in a priority queue and run before the next slice.
+Searches that something else asked for wait in a priority queue and run before the next slice. A
+search that gets no answer is tried again after 10 minutes and dropped after the third attempt. A
+search still waiting after 3 days is dropped too.
 
 | Priority | Search |
 |---|---|
