@@ -213,7 +213,7 @@ def _skiplagged_anywhere_arms(origin_group: WatchGroup, months: list[str]) -> li
 def _skiplagged_route_arms(
     origin_group: WatchGroup, group: WatchGroup, months: list[str]
 ) -> list[Arm]:
-    weight = group.weight / math.sqrt(len(group.airports))
+    weight = group.weight * origin_group.weight / math.sqrt(len(group.airports))
     return [
         Arm(
             id=f"skiproute|{origin}|{destination}|{month}",

@@ -65,3 +65,10 @@ def test_only_the_cheapest_quote_of_a_search_is_kept():
     ]
     assert [quote.price for quote in cheapest_only(quotes)] == [450.0]
     assert cheapest_only([]) == []
+
+
+def test_a_light_origin_group_gets_light_skiplagged_searches(app):
+    main, minor = group(1, "origin", ("LAX",)), group(2, "origin", ("PSP",), 0.5)
+    arms = build_arms([main, minor, group(3, "destination", ("NRT",))], Settings(app.db))
+    weights = {arm.origins[0]: arm.weight for arm in arms if arm.kind == "skiplagged-route"}
+    assert weights == {"LAX": 1.0, "PSP": 0.5}
