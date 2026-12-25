@@ -31,7 +31,9 @@ def sweep_price(route: tuple[str, str, str], sweep: int) -> dict:
         "destination": destination,
         "cabin": cabin,
         "seen_at": sweep,
+        "source": "google",
         "depart_date": "2099-03-01",
+        "return_date": "",
         "price": float(sweep),
     }
 
@@ -104,7 +106,8 @@ def test_a_collapse_is_judged_the_same_after_pruning(app):
 
 def test_a_route_with_little_history_loses_nothing(app):
     app.db.execute(
-        "INSERT INTO sentinel_price VALUES ('SAN', 'SEA', 'economy', 1, '2099-03-01', 90.0)"
+        "INSERT INTO sentinel_price(origin, destination, cabin, seen_at, depart_date, price) "
+        "VALUES ('SAN', 'SEA', 'economy', 1, '2099-03-01', 90.0)"
     )
     Maintenance(app).prune_price_history()
     assert sweep_moments(app, ("SAN", "SEA", "economy")) == [1]

@@ -79,6 +79,15 @@ def test_only_the_asked_routes_are_refreshed_and_old_prices_are_left_out(app):
     assert everything[TOKYO_ONE_WAY].min_price == 500.0
 
 
+def test_the_cheapest_dates_of_a_horizon_do_not_lower_the_usual_price(app):
+    observe(app, 500.0)
+    cheapest_date = Quote("SAN", "NRT", "2099-04-01", "", 340.0, 0, "ZG", 700, "", "kiwi")
+    ingest_quotes(app, [cheapest_date])
+    refresh_route_stats(app.db, [TOKYO_ONE_WAY])
+    stat = route_stats(app.db, [TOKYO_ONE_WAY])[TOKYO_ONE_WAY]
+    assert (stat.n, stat.min_price) == (1, 500.0)
+
+
 def test_no_routes_means_no_statistics_and_no_query_error(app):
     refresh_route_stats(app.db, [])
     assert route_stats(app.db, []) == {}

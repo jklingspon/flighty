@@ -9,6 +9,8 @@ from flighty.app import App
 from flighty.clock import now, start_of_local_day
 from flighty.db import insert_into
 from flighty.providers import (
+    HORIZON_SOURCE,
+    AreaRequest,
     ExploreRequest,
     Findings,
     ProviderBlockedError,
@@ -48,6 +50,13 @@ def search_probe(app: App, request: SearchRequest, purpose: str) -> Probe:
         return app.google.cheapest(request)
 
     return Probe("google", "search", purpose, request.label, cheapest)
+
+
+def area_probe(app: App, request: AreaRequest, purpose: str) -> Probe:
+    def cheapest_dates() -> Findings:
+        return Findings(app.kiwi.cheapest_dates(request), [])
+
+    return Probe(HORIZON_SOURCE, "area", purpose, request.label, cheapest_dates)
 
 
 def skiplagged_anywhere_probe(app: App, origin: str, depart_date: str) -> Probe:

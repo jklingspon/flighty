@@ -9,6 +9,7 @@ import pytest
 from flighty.analysis.audit import AuditedFare
 from flighty.clock import days_from_today
 from flighty.providers import (
+    AreaRequest,
     ExploreRequest,
     Findings,
     HiddenCityQuote,
@@ -29,6 +30,7 @@ from flighty.scan.arms import (
 from flighty.scan.ingest import ingest_quotes
 from flighty.scan.scanner import LANE_STALLED_AFTER_S, Scanner, lane_health
 from flighty.trip import Trip
+from stored import queued_searches
 
 DEPART = "2099-03-10"
 TOKYO = SearchRequest(("SAN",), ("NRT",), DEPART)
@@ -107,6 +109,16 @@ class Skiplagged:
         return outcome_of(self.outcome)
 
 
+class Kiwi:
+    def __init__(self):
+        self.requests = []
+        self.outcome = []
+
+    def cheapest_dates(self, request: AreaRequest) -> list[Quote]:
+        self.requests.append(request)
+        return outcome_of(self.outcome)
+
+
 class CrashingGoogle:
     def __init__(self, crashes: int):
         self.crashes_left = crashes
@@ -136,6 +148,12 @@ def google(app):
 def skiplagged(app):
     app.skiplagged = Skiplagged()
     return app.skiplagged
+
+
+@pytest.fixture
+def kiwi(app):
+    app.kiwi = Kiwi()
+    return app.kiwi
 
 
 @pytest.fixture
@@ -196,6 +214,7 @@ def test_started_lanes_report_recent_progress(lanes):
         "google",
         "google-explore",
         "skiplagged",
+        "kiwi",
         "maintenance",
     }
     assert all(lane.ok and lane.quiet_s < LANE_STALLED_AFTER_S for lane in health)
@@ -431,6 +450,59 @@ def test_a_gateway_that_could_not_be_swept_makes_way_for_the_next(app, skiplagge
     assert first[0] != second[0]
 
 
+def test_the_kiwi_lane_prices_whole_areas_one_after_the_other(app, kiwi):
+    watch_tokyo_from_san_diego(app)
+    app.db.execute("UPDATE watch_group SET weight = 3.0")
+    scanner = Scanner(app)
+    assert [scanner.kiwi_step(), scanner.kiwi_step()] == [True, True]
+    first, second = kiwi.requests
+    assert (first.origin, first.area, first.cabin) == ("LAX", "Asia", "economy")
+    assert first != second
+    assert probe_purposes(app) == ["sentinel", "sentinel"]
+
+
+def test_the_cheapest_dates_of_an_area_become_fares_and_open_no_deal(app, kiwi):
+    kiwi.outcome = [quote(340.0, source="kiwi"), quote(441.0, "KIX", source="kiwi")]
+    Scanner(app).kiwi_step()
+    assert app.db.scalar("SELECT COUNT(*) FROM fare WHERE source = 'kiwi'") == 2
+    assert app.db.scalar("SELECT COUNT(*) FROM deal") == 0
+
+
+def test_a_round_trip_that_collapses_is_checked_on_its_own_dates(app, kiwi):
+    back = "2099-03-20"
+    prices = (190.0, 180.0)
+    kiwi.outcome = [quote(price, source="kiwi", return_date=back) for price in prices]
+    Scanner(app).kiwi_step()
+    (hit,) = app.db.query("SELECT id, price, return_date FROM sentinel_hit")
+    assert (hit["price"], hit["return_date"]) == (180.0, back)
+    assert [request.return_date for request in queued_searches(app)] == ["", back]
+
+
+def test_a_business_sweep_through_kiwi_stays_out_of_the_economy_fares(app, kiwi, monkeypatch):
+    slot = sentinel.Slot("LAX", "NRT", "business", kind="rt")
+    monkeypatch.setattr(scanner_module.area_sweep, "slots", lambda app: [slot])
+    kiwi.outcome = [quote(2535.0, source="kiwi", cabin="business")]
+    Scanner(app).kiwi_step()
+    assert app.db.scalar("SELECT price FROM sentinel_price WHERE cabin = 'business'") == 2535.0
+    assert app.db.scalar("SELECT COUNT(*) FROM fare") == 0
+
+
+def test_an_area_that_could_not_be_swept_makes_way_for_the_next(app, kiwi):
+    kiwi.outcome = TIMED_OUT
+    scanner = Scanner(app)
+    assert [scanner.kiwi_step(), scanner.kiwi_step()] == [True, True]
+    first, second = kiwi.requests
+    assert first != second
+
+
+def test_the_kiwi_lane_is_idle_while_paused_or_without_sentinel_origins(app, kiwi):
+    app.settings.update({"sentinel.origins": ""})
+    assert not Scanner(app).kiwi_step()
+    app.settings.update({"sentinel.origins": "LAX", "scan.enabled": False})
+    assert not Scanner(app).kiwi_step()
+    assert kiwi.requests == []
+
+
 def test_a_queued_hidden_city_lookup_stores_the_fares_and_hidden_fares_it_finds(app, skiplagged):
     ticketed = HiddenCityQuote("SAN", "SEA", "PDX", DEPART, 60.0, 100.0, "AS", "")
     skiplagged.outcome = Findings([quote(95.0, "SEA", source="skiplagged")], [ticketed])
@@ -533,7 +605,7 @@ def test_started_lanes_work_through_the_queue_and_end_when_stopped(app, lanes):
     app.google = CrashingGoogle(crashes=0)
     jobs.enqueue_search(app.db, TOKYO, 5.0, "check")
     lanes.start()
-    assert len(lane_threads()) == 4
+    assert len(lane_threads()) == 5
     assert app.google.answered.wait(LANE_WAIT_S)
     lanes.stop()
     assert lane_threads() == []

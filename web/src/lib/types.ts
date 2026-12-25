@@ -84,6 +84,7 @@ export type Collapse = {
   city?: string;
   cabin: string;
   depart_date: string;
+  return_date: string;
   price: number;
   usual: number;
   confirmed_one_way: number | null;

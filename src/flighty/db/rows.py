@@ -238,10 +238,11 @@ class SentinelHit(TableRow):
     reason: str
     confirmed_one_way: float | None
     confirmed_round_trip: float | None
+    return_date: str
 
     @property
     def trip(self) -> Trip:
-        return Trip(self.origin, self.destination, self.depart_date, "", self.cabin)
+        return Trip(self.origin, self.destination, self.depart_date, self.return_date, self.cabin)
 
 
 @dataclass(frozen=True)

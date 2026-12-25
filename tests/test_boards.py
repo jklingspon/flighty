@@ -3,7 +3,7 @@ import pytest
 from api_client import api_client
 from flighty.clock import SECONDS_PER_DAY, SECONDS_PER_HOUR, now
 from flighty.links import search_link
-from flighty.scan import sentinel
+from flighty.scan import area_sweep, sentinel
 from flighty.trip import Trip
 from stored import store_fare, store_row
 
@@ -143,7 +143,7 @@ def test_collapses_of_the_last_week_are_listed_newest_first(app, client):
 def test_the_sweep_has_no_age_until_every_slot_has_been_swept(app, client):
     app.settings.update({"sentinel.origins": "LAX"})
     store_row(app, "watch_group", name="Japan", role="destination", spec="NRT, KIX")
-    slots = sentinel.gateway_slots(app)
+    slots = area_sweep.slots(app)
     assert client.get("/api/collapses").json() == {"hits": [], "cycle_age_s": None}
     for slot in slots[1:]:
         sentinel.mark_run(app.db, slot, swept=True)

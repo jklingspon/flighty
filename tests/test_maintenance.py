@@ -311,7 +311,7 @@ def test_an_answering_source_does_not_hide_that_another_is_silent(app, clock, pu
     Prober(app).run(search_probe(app, TOKYO, "scan"))
     Prober(app).run(skiplagged_anywhere_probe(app, "SAN", DEPART))
     maintenance.check_silence()
-    assert pushed_titles == [f"{SILENT} google-explore"]
+    assert pushed_titles == [f"{SILENT} google-explore", f"{SILENT} kiwi"]
 
 
 def test_a_paused_scan_is_not_reported_as_silent(app, clock, pushed_titles):

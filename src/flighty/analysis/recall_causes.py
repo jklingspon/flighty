@@ -13,8 +13,9 @@ from flighty.app import App
 from flighty.clock import now
 from flighty.db import Database, named, placeholders, upsert_into
 from flighty.db.rows import RecallCause, StoredTip
+from flighty.geo import CONTINENT_NAMES
 from flighty.geo.groups import ANYWHERE, enabled_airports
-from flighty.providers import ECONOMY, probed_shape
+from flighty.providers import ECONOMY, area_label, probed_shape
 from flighty.trip import KIND_SQL, ONE_WAY, ROUND_TRIP, kind_of
 
 BEFORE_THE_LOG = "posted before the probe log begins"
@@ -67,6 +68,7 @@ class PublishedTrip:
     origins: tuple[str, ...]
     destinations: tuple[str, ...]
     regions: frozenset[str]
+    areas: frozenset[str]
     trip: str
 
 
@@ -159,12 +161,15 @@ def _matches_published_price(tip: StoredTip, seen: Sighting) -> bool:
 
 def _published_trip(app: App, tip: StoredTip) -> PublishedTrip:
     destinations = tuple(tip.destinations.split(","))
-    airports = [app.index.get(code) for code in destinations]
-    regions = {airport.continent for airport in airports if airport}
+    airports = [app.index.get(code) for code in destinations if code in app.index]
+    regions = {airport.continent for airport in airports}
+    countries = {airport.country for airport in airports}
+    continents = {CONTINENT_NAMES[region] for region in regions}
     return PublishedTrip(
         origins=_origins_named(app, tip.matched),
         destinations=destinations,
         regions=frozenset(regions | {ANYWHERE}),
+        areas=frozenset(map(area_label, countries | continents)),
         trip=trip_type(tip.title),
     )
 
@@ -191,8 +196,8 @@ def _covers(sweep: Sweep, published: PublishedTrip) -> bool:
     shape = probed_shape(sweep.label)
     if not set(shape.origins) & set(published.origins):
         return False
-    targets = set(shape.targets)
-    return bool(targets & published.regions or targets & set(published.destinations))
+    places = published.regions | published.areas | set(published.destinations)
+    return bool(places & set(shape.targets))
 
 
 def _expected_cover(app: App, published: PublishedTrip) -> str:

@@ -214,6 +214,7 @@ expired unconfirmed is the false alarm rate.
 | Google Flights Explore | Cheapest one-way fare from one origin to every destination in a region. |
 | Google price insight | Typical range of a route and 60 days of prices for a searched trip. |
 | Skiplagged | One-way fares for one route and date, and hidden-city itineraries. Its search to anywhere covers North America only. |
+| Kiwi.com MCP server | Cheapest dates to an airport, a country or a continent over the whole travel horizon, one way or round trip. |
 | Travelpayouts Data API | Cached fares from Aviasales searches. Optional and thin for US origins. |
 | Fare blogs and Bluesky | Published deals. |
 
@@ -222,6 +223,12 @@ day (`scan.daily_budget`). The price insight arrives inside every search reply a
 request. Explore refuses about 40% of requests at random. It answers round-trip requests with
 one-way prices, so flighty uses it for one-way prices only and follows the cheapest destinations
 with a real round-trip search.
+
+Kiwi publishes its search as an MCP server, a public interface for programs that needs no account.
+One request takes one origin and one area and returns the cheapest trip to each of up to 15 cities
+there. flighty sends one request every 20 seconds and asks for joined tickets only, because a
+missed connection between separate tickets is the traveller's own loss. Kiwi states no request
+limit.
 
 A source that answers with a block is paused for a minute, and the pause doubles up to an hour while
 the blocks continue. The first requests after a pause are spaced three times as far apart as usual,
@@ -234,8 +241,11 @@ block, so during such a run it asks about once an hour.
 
 Prices are base fares for one adult in the `currency` setting. A round-trip price is stored only
 when a round-trip search for that exact date pair returned it. Departure times and flight numbers
-are stored for fares that came from a Google search. A round-trip fare carries them for the
+are stored for fares that came from a Google search or from Kiwi. A round-trip fare carries them for the
 outbound flight only.
+
+A fare from Kiwi links to its booking page at Kiwi. Look for the same flights at the airline before
+you pay an agency.
 
 A booking link opens Google Flights on the exact flights of a fare that came from a Google search.
 For a one-way that is the booking page of the itinerary. For a round trip it is the choice of
@@ -277,31 +287,39 @@ and on other airports in the same country, because airline sales span many route
 A mistake fare covers many dates and lives for minutes to hours. A sparse sweep that repeats
 quickly therefore finds it sooner than a dense sweep that repeats slowly.
 
-The sentinel runs two sweeps from the airports in `sentinel.origins`, each request for a random
-date inside the travel horizon.
+The sentinel runs three sweeps from the airports in `sentinel.origins`. A Kiwi request covers every
+date of the travel horizon. An Explore or Skiplagged request covers one random date.
 
 | Sweep | Slot | Covers |
 |---|---|---|
+| Kiwi | An origin, a trip type and an area. The areas are six continents, the countries of your destination groups, and single airports in your own country | Every date in economy, and round trips in business to the far gateways |
 | Explore | An origin, one of six world regions and a cabin (economy or business) | The whole world, while Explore answers |
 | Skiplagged | An origin and one of the busiest airports of a destination group (`sentinel.gateways` per group) | The places you want, in economy |
 
 The next slot of a sweep is the one with the largest product of age since its last answered request
 and the weight of your destination groups there. A slot refused within the last 5 minutes is passed
-over. Two of every three scanning requests to Explore and to Skiplagged go to the sentinel. An
-Explore cycle takes 20 minutes to an hour when Explore answers. A Skiplagged cycle of 108 slots
-takes about an hour at one request every 20 seconds.
+over. A continent counts four times its weight in the Kiwi sweep, because a mistake fare is among
+the cheapest fares of its continent. Two of every three scanning requests to Explore and to
+Skiplagged go to the sentinel. An Explore cycle takes 20 minutes to an hour when Explore answers. A
+Skiplagged cycle of 108 slots takes about an hour at one request every 20 seconds.
 
 Refusals come in runs. After the second refusal in a row the spacing between Explore requests
 grows by half, up to three times the base interval, and it shrinks by a fifth after each answer.
 
-A price is flagged as a collapse in two cases.
+A price is compared only with earlier prices of the same route, cabin, trip type and source. It is
+flagged as a collapse in three cases.
 
-1. The route has at least 4 earlier sweep prices and the new price is half their median or less.
-2. The route is longer than 4,000 km and the price is below 1.2 cents per km in economy or 4.5
+1. The route has at least 4 earlier prices for random dates and the new price is half their median
+   or less.
+2. The route has at least 4 earlier cheapest dates from Kiwi and the new one is 30% or more below
+   their median. The cheapest date of a whole horizon moves less than the price of a random date, so
+   a smaller fall counts.
+3. The route is longer than 4,000 km and the price is below 1.2 cents per km flown in economy or 4.5
    cents per km in business. This case needs no history.
 
-A collapse is alerted at once and marked unconfirmed. Three live searches then run at top priority
-(the same day one way, and round trips of 7 and 10 nights). Explore prices can be stale, so the
+A collapse is alerted at once and marked unconfirmed. Live searches then run at top priority. For a
+one-way they cover the same day and round trips of 7 and 10 nights. For a round trip they cover its
+own dates and the outbound alone. Explore prices can be stale, so the
 live price is the one to trust.
 
 ## PUBLISHED DEALS

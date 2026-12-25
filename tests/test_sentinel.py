@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.providers import Quote, SearchRequest
 from flighty.scan import sentinel
@@ -5,6 +7,7 @@ from flighty.scan.jobs import FinishedSearch
 from stored import store_fare, store_row
 
 WEIGHTS = (("AS", 3.0), ("EU", 1.0))
+HORIZON_PRICES = (700.0, 706.0, 710.0, 705.0)
 
 
 def sweep_price(price: float, destination: str = "NRT", cabin: str = "business") -> Quote:
@@ -48,6 +51,32 @@ def test_live_search_result_is_written_beside_the_collapse(app):
     live_search = FinishedSearch(f"sentinel:{hit_id}", request, [sweep_price(1150.0)])
     sentinel.record(app.db, live_search)
     assert app.db.scalar("SELECT confirmed_one_way FROM sentinel_hit") == 1150.0
+
+
+def cheapest_date(price: float, return_date: str = "2099-03-20") -> Quote:
+    quote = sweep_price(price, cabin="economy")
+    return replace(quote, source="kiwi", return_date=return_date)
+
+
+def test_a_fall_of_a_third_in_the_cheapest_date_of_the_horizon_is_a_collapse(app):
+    for price in HORIZON_PRICES:
+        assert sentinel.judge_sweep(app, [cheapest_date(price)]) == []
+    assert sentinel.judge_sweep(app, [cheapest_date(560.0)]) == []
+    (collapse,) = sentinel.judge_sweep(app, [cheapest_date(470.0)])
+    assert collapse.reason == "30% or more below its usual cheapest date"
+
+
+def test_a_price_is_judged_only_against_its_own_source_and_trip_type(app):
+    for price in (1500.0, 1600.0, 1700.0, 1800.0):
+        sentinel.judge_sweep(app, [sweep_price(price, cabin="economy")])
+        sentinel.judge_sweep(app, [cheapest_date(price)])
+    assert sentinel.judge_sweep(app, [cheapest_date(400.0, return_date="")]) == []
+
+
+def test_the_distance_floor_of_a_round_trip_counts_both_directions(app):
+    one_way, round_trip = cheapest_date(160.0, return_date=""), cheapest_date(160.0)
+    assert sentinel.judge_sweep(app, [one_way]) == []
+    assert len(sentinel.judge_sweep(app, [round_trip])) == 1
 
 
 def swept_ago(app, slot: sentinel.Slot, tried_s: int, swept_s: int | None = None) -> None:

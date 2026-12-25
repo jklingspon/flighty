@@ -2,7 +2,7 @@
   import ExternalLink from '../../components/ExternalLink.svelte';
   import Panel from '../../components/Panel.svelte';
   import { get } from '../../lib/api';
-  import { age, cabinLabel, dayAndDate, routeLabel, timeSpan, usd } from '../../lib/format';
+  import { age, cabinLabel, dateRange, routeLabel, timeSpan, usd } from '../../lib/format';
   import { createQuery } from '../../lib/refresh.svelte';
   import type { Collapse, CollapseSweep } from '../../lib/types';
   import FeedEntry from './FeedEntry.svelte';
@@ -33,13 +33,13 @@
         {routeLabel(hit.origin, hit.destination)}
         {hit.city ?? ''}
       </ExternalLink>
-      {cabinLabel(hit.cabin)}, {dayAndDate(hit.depart_date)}
+      {cabinLabel(hit.cabin)}, {dateRange(hit)}
       <span class="dim">usually {usd(hit.usual)}, {confirmation(hit)}, {age(hit.at)} ago</span>
     </FeedEntry>
   {:else}
     <div class="dim">
-      None in the last 7 days. The sweep prices every region from LAX and SAN in economy and
-      business, and flags a price at half its usual level.
+      None in the last 7 days. The sweep prices every continent and each of your countries, and
+      flags a price far below its usual level.
     </div>
   {/each}
 </Panel>

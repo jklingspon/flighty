@@ -1,7 +1,8 @@
 """Sparse, fast sweeps that flag sudden price collapses.
 
-Explore prices whole regions and Skiplagged the main airports of each destination group. A collapse
-is confirmed by a live search before it counts.
+Kiwi prices areas over the whole horizon. Explore prices regions and Skiplagged the main airports
+of each destination group on one random date. A collapse is confirmed by a live search before it
+counts.
 """
 
 import random
@@ -15,15 +16,14 @@ from flighty.clock import SECONDS_PER_HOUR, SECONDS_PER_MINUTE, days_from_today,
 from flighty.config import Settings
 from flighty.db import Database, insert_into, named, placeholders
 from flighty.geo.groups import load_groups
-from flighty.providers import ECONOMY, Quote, cheapest
+from flighty.providers import ECONOMY, HORIZON_SOURCE, Quote, cheapest
 from flighty.scan.jobs import FinishedSearch
-from flighty.trip import ONE_WAY, ROUND_TRIP
+from flighty.trip import KIND_SQL, ONE_WAY, ROUND_TRIP
 
 REGIONS = ("NA", "SA", "EU", "AS", "AF", "OC")
 CABINS = (ECONOMY, "business")
 MIN_HISTORY = 4
 HISTORY_USED = 30
-COLLAPSE_RATIO = 0.5
 LONG_HAUL_KM = 4000
 FLOOR_USD_PER_KM = {ECONOMY: 0.012, "business": 0.045}
 REPEAT_AFTER_S = 12 * SECONDS_PER_HOUR
@@ -31,12 +31,24 @@ RETRY_REFUSED_AFTER_S = 5 * SECONDS_PER_MINUTE
 UNWEIGHTED = 1.0
 NEVER = 0
 SENTINEL_TAG = "sentinel:"
+SERIES_SQL = f"origin, destination, cabin, source, {KIND_SQL}"
 STORE_PRICE = insert_into(
-    "sentinel_price", ("origin", "destination", "cabin", "seen_at", "depart_date", "price")
+    "sentinel_price",
+    ("origin", "destination", "cabin", "source", "seen_at", "depart_date", "return_date", "price"),
 )
 STORE_HIT = insert_into(
     "sentinel_hit",
-    ("at", "origin", "destination", "cabin", "depart_date", "price", "usual", "reason"),
+    (
+        "at",
+        "origin",
+        "destination",
+        "cabin",
+        "depart_date",
+        "return_date",
+        "price",
+        "usual",
+        "reason",
+    ),
 )
 KEEP_LOWEST_CONFIRMED = {
     ONE_WAY: (
@@ -49,13 +61,12 @@ KEEP_LOWEST_CONFIRMED = {
     ),
 }
 PRICES_BY_RECENCY = (
-    "SELECT origin, destination, cabin, price, ROW_NUMBER() OVER "
-    "(PARTITION BY origin, destination, cabin ORDER BY seen_at DESC) AS recency "
-    "FROM sentinel_price"
+    f"SELECT {SERIES_SQL} AS kind, price, ROW_NUMBER() OVER "
+    f"(PARTITION BY {SERIES_SQL} ORDER BY seen_at DESC) AS recency FROM sentinel_price"
 )
 DROP_PRICES_OUT_OF_USE = (
     "DELETE FROM sentinel_price WHERE rowid IN (SELECT rowid FROM (SELECT rowid, ROW_NUMBER() OVER "
-    "(PARTITION BY origin, destination, cabin ORDER BY seen_at DESC) AS recency "
+    f"(PARTITION BY {SERIES_SQL} ORDER BY seen_at DESC) AS recency "
     "FROM sentinel_price) WHERE recency > ?)"
 )
 MARK_RUN = (
@@ -63,21 +74,38 @@ MARK_RUN = (
     "ON CONFLICT(slot) DO UPDATE SET last_run = excluded.last_run, "
     "last_success = MAX(last_success, excluded.last_success)"
 )
-SweptRoute = tuple[str, str, str]
+PriceSeries = tuple[str, str, str, str, str]
+
+
+@dataclass(frozen=True)
+class CollapseRule:
+    """How far below the median of its own series a price has to fall."""
+
+    ratio: float
+    reason: str
+
+
+ONE_DATE_RULE = CollapseRule(0.5, "half its usual sweep price or less")
+WHOLE_HORIZON_RULE = CollapseRule(0.7, "30% or more below its usual cheapest date")
 
 
 @dataclass(frozen=True)
 class Slot:
-    """One origin, target and cabin to sweep. The target is a region or a destination airport."""
+    """One sweep target from one origin: a region, a country or an airport, in one cabin.
+
+    The kind is set for a sweep that prices one-ways and round trips apart.
+    """
 
     origin: str
     target: str
     cabin: str
     weight: float = UNWEIGHTED
+    kind: str = ""
 
     @property
     def key(self) -> str:
-        return f"{self.origin}|{self.target}|{self.cabin}"
+        parts = (self.origin, self.target, self.cabin, self.kind)
+        return "|".join(part for part in parts if part)
 
 
 @dataclass(frozen=True)
@@ -99,12 +127,21 @@ class Collapse:
     reason: str
 
 
+def sweep_origins(settings: Settings) -> list[str]:
+    return [code.strip() for code in settings.get("sentinel.origins").split(",") if code.strip()]
+
+
+def is_long_haul(app: App, origin: str, destination: str) -> bool:
+    km = app.index.distance_km(origin, destination)
+    return km is not None and km >= LONG_HAUL_KM
+
+
 def slots(settings: Settings, region_weights: Mapping[str, float] | None = None) -> list[Slot]:
     """Every slot of the sentinel origins, weighted by the interest in its region when given."""
     weights = region_weights or {}
     return [
         Slot(origin, region, cabin, weights.get(region, UNWEIGHTED))
-        for origin in _origins(settings)
+        for origin in sweep_origins(settings)
         for region in REGIONS
         for cabin in CABINS
     ]
@@ -115,7 +152,7 @@ def gateway_slots(app: App) -> list[Slot]:
     weights = _gateway_weights(app)
     return [
         Slot(origin, airport, ECONOMY, weight)
-        for origin in _origins(app.settings)
+        for origin in sweep_origins(app.settings)
         for airport, weight in weights.items()
         if airport != origin
     ]
@@ -163,7 +200,7 @@ def random_departure(settings: Settings) -> str:
 def judge_sweep(app: App, quotes: list[Quote]) -> list[Collapse]:
     """Stores the sweep's prices and returns the ones that collapsed against their own history."""
     history = _recent_prices(app.db, quotes)
-    judged = [_collapse(app, quote, history.get(_swept_route(quote), [])) for quote in quotes]
+    judged = [_collapse(app, quote, history.get(_series(quote), [])) for quote in quotes]
     collapses = [collapse for collapse in judged if collapse]
     _store_prices(app.db, quotes)
     return [collapse for collapse in collapses if not _raised_recently(app.db, collapse.quote)]
@@ -197,10 +234,6 @@ def forget_prices_out_of_use(db: Database) -> None:
     db.execute(DROP_PRICES_OUT_OF_USE, (HISTORY_USED,))
 
 
-def _origins(settings: Settings) -> list[str]:
-    return [code.strip() for code in settings.get("sentinel.origins").split(",") if code.strip()]
-
-
 def _gateway_weights(app: App) -> dict[str, float]:
     """The busiest airports of every enabled group, each with the weight of its heaviest group."""
     groups = [group for group in load_groups(app.db, app.index, "destination") if group.enabled]
@@ -220,8 +253,9 @@ def _runs(db: Database) -> dict[str, SlotRun]:
     return {row["slot"]: SlotRun(row["last_run"], row["last_success"]) for row in rows}
 
 
-def _swept_route(quote: Quote) -> SweptRoute:
-    return (quote.origin, quote.destination, quote.cabin)
+def _series(quote: Quote) -> PriceSeries:
+    """Prices are compared only with earlier ones of the same source and trip type."""
+    return (quote.origin, quote.destination, quote.cabin, quote.source, quote.kind)
 
 
 def _store_prices(db: Database, quotes: list[Quote]) -> None:
@@ -231,38 +265,39 @@ def _store_prices(db: Database, quotes: list[Quote]) -> None:
 
 def _collapse(app: App, quote: Quote, history: list[float]) -> Collapse | None:
     usual = statistics.median(history) if history else 0.0
-    if len(history) >= MIN_HISTORY and quote.price <= usual * COLLAPSE_RATIO:
-        return Collapse(quote, usual, "half its usual sweep price or less")
+    rule = WHOLE_HORIZON_RULE if quote.source == HORIZON_SOURCE else ONE_DATE_RULE
+    if len(history) >= MIN_HISTORY and quote.price <= usual * rule.ratio:
+        return Collapse(quote, usual, rule.reason)
     floor = _price_floor(app, quote)
     if floor and quote.price < floor:
         return Collapse(quote, usual or floor, "below the per-distance floor")
     return None
 
 
-def _recent_prices(db: Database, quotes: list[Quote]) -> dict[SweptRoute, list[float]]:
-    """The newest stored prices of every route in the sweep, read in one query."""
+def _recent_prices(db: Database, quotes: list[Quote]) -> dict[PriceSeries, list[float]]:
+    """The newest stored prices of every series in the sweep, read in one query."""
     origins = sorted({quote.origin for quote in quotes})
     destinations = sorted({quote.destination for quote in quotes})
     cabins = sorted({quote.cabin for quote in quotes})
     rows = db.query(
-        f"SELECT origin, destination, cabin, price FROM ({PRICES_BY_RECENCY} "
+        f"SELECT origin, destination, cabin, source, kind, price FROM ({PRICES_BY_RECENCY} "
         f"WHERE origin IN ({placeholders(origins)}) "
         f"AND destination IN ({placeholders(destinations)}) "
         f"AND cabin IN ({placeholders(cabins)})) WHERE recency <= ?",
         (*origins, *destinations, *cabins, HISTORY_USED),
     )
-    prices: dict[SweptRoute, list[float]] = {}
-    for row in rows:
-        route = (row["origin"], row["destination"], row["cabin"])
-        prices.setdefault(route, []).append(row["price"])
+    prices: dict[PriceSeries, list[float]] = {}
+    for *series, price in rows:
+        prices.setdefault(tuple(series), []).append(price)
     return prices
 
 
 def _price_floor(app: App, quote: Quote) -> float | None:
-    km = app.index.distance_km(quote.origin, quote.destination)
-    if km is None or km < LONG_HAUL_KM:
+    if not is_long_haul(app, quote.origin, quote.destination):
         return None
-    return km * FLOOR_USD_PER_KM[quote.cabin]
+    km = app.index.distance_km(quote.origin, quote.destination)
+    directions = 2 if quote.return_date else 1
+    return directions * km * FLOOR_USD_PER_KM[quote.cabin]
 
 
 def _raised_recently(db: Database, quote: Quote) -> bool:

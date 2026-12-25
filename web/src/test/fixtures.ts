@@ -145,6 +145,7 @@ export function collapse(overrides: Partial<Collapse> = {}): Collapse {
     city: 'Lisbon',
     cabin: 'business',
     depart_date: '2026-05-02',
+    return_date: '',
     price: 900,
     usual: 2400,
     confirmed_one_way: null,

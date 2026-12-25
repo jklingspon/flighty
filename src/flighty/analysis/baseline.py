@@ -18,6 +18,7 @@ from flighty.db import Database, named, upsert_into, value_rows
 from flighty.db.rows import FittedPrior, RouteStat
 from flighty.geo import AirportIndex, log_km
 from flighty.geo.groups import enabled_airports
+from flighty.providers import HORIZON_SOURCE
 from flighty.trip import KIND_SQL, ONE_WAY, ROUND_TRIP
 
 HISTORY_DAYS = 120
@@ -180,6 +181,7 @@ def _centred_on_cheapest(
 
 
 def _recent_prices(db: Database, routes: Collection[Route]) -> dict[Route, list[float]]:
+    """Leaves out the horizon source, whose cheapest dates would pull every median down."""
     if not routes:
         return {}
     since = now() - HISTORY_DAYS * SECONDS_PER_DAY
@@ -188,8 +190,8 @@ def _recent_prices(db: Database, routes: Collection[Route]) -> dict[Route, list[
         "SELECT wanted.origin, wanted.destination, wanted.kind, observation.price "
         "FROM wanted JOIN observation ON observation.origin = wanted.origin "
         "AND observation.destination = wanted.destination AND observation.seen_at >= ? "
-        f"WHERE {KIND_SQL} = wanted.kind",
-        (*chain.from_iterable(routes), since),
+        f"WHERE {KIND_SQL} = wanted.kind AND observation.source != ?",
+        (*chain.from_iterable(routes), since, HORIZON_SOURCE),
     )
     prices: dict[Route, list[float]] = {}
     for origin, destination, kind, price in rows:

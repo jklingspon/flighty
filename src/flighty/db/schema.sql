@@ -281,7 +281,9 @@ CREATE TABLE IF NOT EXISTS sentinel_price (
     cabin TEXT NOT NULL,
     seen_at INTEGER NOT NULL,
     depart_date TEXT NOT NULL,
-    price REAL NOT NULL
+    price REAL NOT NULL,
+    source TEXT NOT NULL DEFAULT 'google-explore',
+    return_date TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS sentinel_price_route
     ON sentinel_price (origin, destination, cabin, seen_at);
@@ -303,7 +305,8 @@ CREATE TABLE IF NOT EXISTS sentinel_hit (
     usual REAL NOT NULL,
     reason TEXT NOT NULL,
     confirmed_one_way REAL,
-    confirmed_round_trip REAL
+    confirmed_round_trip REAL,
+    return_date TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS hunt_cell (

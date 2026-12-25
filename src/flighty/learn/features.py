@@ -11,6 +11,7 @@ import numpy as np
 
 from flighty.app import App
 from flighty.geo import CONTINENT_NAMES, log_km
+from flighty.providers import HORIZON_SOURCE
 from flighty.trip import Trip
 
 FEATURE_NAMES = [
@@ -104,7 +105,8 @@ def _log_midpoint(insight: sqlite3.Row) -> float:
 def _observed_prices(app: App) -> list[PriceSample]:
     rows = app.db.query(
         "SELECT seen_at, origin, destination, depart_date, return_date, price, stops "
-        "FROM observation"
+        "FROM observation WHERE source != ?",
+        (HORIZON_SOURCE,),
     )
     return [PriceSample(_trip(row), row["stops"], row["price"], row["seen_at"]) for row in rows]
 

@@ -5,14 +5,33 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from operator import attrgetter
 
 from flighty.analysis import audit
 from flighty.analysis.audit import AuditedFare
 from flighty.app import App
 from flighty.clock import now
 from flighty.geo.groups import load_groups
-from flighty.providers import ECONOMY, ExploreRequest, Findings, SearchRequest, cheapest_only
-from flighty.scan import flight_log, hidden_trips, hunts, intake, jobs, sentinel, split, way_back
+from flighty.providers import (
+    ECONOMY,
+    HORIZON_SOURCE,
+    ExploreRequest,
+    Findings,
+    Quote,
+    SearchRequest,
+    cheapest_only,
+)
+from flighty.scan import (
+    area_sweep,
+    flight_log,
+    hidden_trips,
+    hunts,
+    intake,
+    jobs,
+    sentinel,
+    split,
+    way_back,
+)
 from flighty.scan.arms import (
     EXPLORE,
     EXPLORE_LANE,
@@ -30,6 +49,7 @@ from flighty.scan.maintenance import Maintenance
 from flighty.scan.probe import (
     Probe,
     Prober,
+    area_probe,
     explore_probe,
     search_probe,
     skiplagged_anywhere_probe,
@@ -83,6 +103,7 @@ class Scanner:
             "google": self.google_step,
             EXPLORE_LANE: self.explore_step,
             "skiplagged": self.skiplagged_step,
+            HORIZON_SOURCE: self.kiwi_step,
             "maintenance": self._maintenance.step,
         }
         for name, step in steps.items():
@@ -148,6 +169,21 @@ class Scanner:
         if not is_arm_turn and self._sweep_next_gateway():
             return True
         return self._run_next_arm("skiplagged")
+
+    def kiwi_step(self) -> bool:
+        app = self._app
+        if not app.settings.get("scan.enabled"):
+            return False
+        slot = sentinel.next_slot(app.db, area_sweep.slots(app))
+        if slot is None:
+            return False
+        findings = self._sweep(slot, area_probe(app, area_sweep.request_for(app, slot), "sentinel"))
+        if findings is None:
+            return True
+        self._raise_collapses(_one_per_route(findings.quotes))
+        if slot.cabin == ECONOMY:
+            intake.absorb(app, findings)
+        return True
 
     def run_arm(self, arm: Arm) -> IngestReport | None:
         app = self._app
@@ -226,12 +262,10 @@ class Scanner:
             app.settings.get("trip.max_stops"),
             slot.cabin,
         )
-        findings = self._prober.run(explore_probe(app, request, "sentinel"))
-        sentinel.mark_run(app.db, slot, swept=findings is not None)
+        findings = self._sweep(slot, explore_probe(app, request, "sentinel"))
         if findings is None:
             return True
-        for collapse in sentinel.judge_sweep(app, findings.quotes):
-            self._raise_collapse(collapse)
+        self._raise_collapses(findings.quotes)
         if slot.cabin == ECONOMY:
             intake.absorb(app, findings)
             intake.follow_up_round_trips(app, findings.quotes)
@@ -244,15 +278,23 @@ class Scanner:
             return False
         route = (slot.origin, slot.target)
         depart_date = sentinel.random_departure(app.settings)
-        findings = self._prober.run(skiplagged_search_probe(app, route, depart_date, "sentinel"))
-        sentinel.mark_run(app.db, slot, swept=findings is not None)
+        probe = skiplagged_search_probe(app, route, depart_date, "sentinel")
+        findings = self._sweep(slot, probe)
         if findings is None:
             return True
-        for collapse in sentinel.judge_sweep(app, cheapest_only(findings.quotes)):
-            self._raise_collapse(collapse)
+        self._raise_collapses(cheapest_only(findings.quotes))
         intake.absorb(app, findings)
         ingest_hidden(app, findings.hidden)
         return True
+
+    def _sweep(self, slot: sentinel.Slot, probe: Probe) -> Findings | None:
+        findings = self._prober.run(probe)
+        sentinel.mark_run(self._app.db, slot, swept=findings is not None)
+        return findings
+
+    def _raise_collapses(self, quotes: list[Quote]) -> None:
+        for collapse in sentinel.judge_sweep(self._app, quotes):
+            self._raise_collapse(collapse)
 
     def _raise_collapse(self, collapse: sentinel.Collapse) -> None:
         app = self._app
@@ -309,6 +351,15 @@ def _outcome(step: Step) -> str:
     except Exception:
         logger.exception("lane step failed")
         return FAILED
+
+
+def _one_per_route(quotes: list[Quote]) -> list[Quote]:
+    """The cheapest quote of each route, since a search of one airport returns many dates."""
+    cheapest_first = sorted(quotes, key=attrgetter("price"))
+    by_route: dict[tuple[str, str, str], Quote] = {}
+    for quote in cheapest_first:
+        by_route.setdefault(quote.route, quote)
+    return list(by_route.values())
 
 
 def _starts_abroad(tag: str) -> bool:

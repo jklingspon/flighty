@@ -128,6 +128,13 @@ def test_a_sweep_that_ran_shortly_before_the_post_did_not_show_the_fare(watching
     assert (cause.seen_price, cause.seen_z, cause.trip) == (None, None, "rt")
 
 
+@pytest.mark.parametrize("area", ["Japan", "Asia"])
+def test_a_sweep_of_the_country_or_the_continent_covers_its_cities(watching, area):
+    publish(watching)
+    log_sweep(watching, ("kiwi", "sentinel"), f"LAX>{area} 2099-03-01 rt economy", T_POSTED - 60)
+    assert stored_cause(watching).cover == f"sentinel LAX>{area} economy"
+
+
 def test_the_newest_covering_sweep_before_the_post_is_the_one_named(watching):
     publish(watching)
     t_arm_ran = T_POSTED - 2 * SECONDS_PER_HOUR

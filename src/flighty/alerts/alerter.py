@@ -115,9 +115,9 @@ class Alerter:
         route_and_price = f"{quote.origin} to {quote.destination} ${quote.price:.0f}"
         embed = Embed(
             title=f"PRICE COLLAPSE {route_and_price}",
-            url=search_link(quote.trip.outbound, self._currency()),
+            url=booking_link(quote.link, quote.trip, self._currency()),
             description=(
-                f"{quote.cabin}, one way on {quote.depart_date}, {collapse.reason} "
+                f"{quote.cabin}, {_kind_and_dates(quote.trip)}, {collapse.reason} "
                 f"(usually about ${collapse.usual:.0f}). Unconfirmed, a live search is running.\n"
                 f"{BOOKING_NOTE}"
             ),
@@ -242,6 +242,11 @@ def _checked(channel: str, send: Callable[[], object] | None) -> ChannelCheck:
     except httpx.HTTPError as error:
         return ChannelCheck(channel, configured=True, failure=str(error))
     return ChannelCheck(channel, configured=True)
+
+
+def _kind_and_dates(trip: Trip) -> str:
+    kind = "round trip" if trip.return_date else "one way on"
+    return f"{kind} {_dates(trip)}"
 
 
 def _dates(trip: Trip) -> str:

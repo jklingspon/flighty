@@ -15,6 +15,7 @@ const SOURCE_LABELS: Record<string, string> = {
   google: 'search',
   'google-explore': 'explore',
   skiplagged: 'skiplagged',
+  kiwi: 'kiwi',
   travelpayouts: 'cached',
 };
 

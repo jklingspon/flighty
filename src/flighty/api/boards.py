@@ -9,7 +9,7 @@ from flighty.app import App
 from flighty.clock import SECONDS_PER_DAY, now, today
 from flighty.db import placeholders
 from flighty.db.rows import Fare, SentinelHit, StoredTip
-from flighty.scan import sentinel
+from flighty.scan import area_sweep, sentinel
 from flighty.trip import KIND_SQL, ONE_WAY, ROUND_TRIP
 
 RECALL_ROWS_SHOWN = 40
@@ -70,7 +70,7 @@ def collapse_board(app: App) -> schemas.CollapseSweep:
         f"SELECT {SentinelHit.columns()} FROM sentinel_hit WHERE at > ? ORDER BY at DESC LIMIT ?",
         (now() - COLLAPSES_SHOWN_FOR_S, COLLAPSES_SHOWN),
     )
-    cycle_age_s = sentinel.oldest_sweep_age_s(app.db, sentinel.gateway_slots(app))
+    cycle_age_s = sentinel.oldest_sweep_age_s(app.db, area_sweep.slots(app))
     return schemas.CollapseSweep(
         hits=[_collapse(app, hit) for hit in hits], cycle_age_s=cycle_age_s
     )
@@ -114,5 +114,4 @@ def _collapse(app: App, hit: SentinelHit) -> schemas.Collapse:
         hit,
         ticket(app, hit.trip),
         destination_place(app, hit.destination),
-        return_date="",
     )

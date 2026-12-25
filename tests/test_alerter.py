@@ -262,6 +262,15 @@ def test_a_price_collapse_is_announced_as_unconfirmed_with_its_usual_price(app, 
     assert pushed["headers"]["Click"] == card["url"]
 
 
+def test_a_collapsed_round_trip_is_announced_with_both_dates_and_its_booking_link(app, outbox):
+    back, link = "2030-03-20", "https://kiwi.com/u/example"
+    quote = Quote("LAX", "NRT", "2030-03-09", back, 400.0, 0, "NH", 700, "", "kiwi", link=link)
+    app.alerter.announce_collapse(Collapse(quote, 706.0, "below its usual cheapest date"))
+    card = outbox.messages[0]["embeds"][0]
+    assert "economy, round trip 2030-03-09 to 2030-03-20" in card["description"]
+    assert card["url"] == link
+
+
 def test_a_watched_trip_is_announced_with_its_ceiling_and_the_stored_booking_link(app, outbox):
     app.alerter.announce_rule_match(Match(TOKYO_RULE, sweep_quote(link=STORED_LINK)))
     card = outbox.messages[0]["embeds"][0]

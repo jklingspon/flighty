@@ -223,9 +223,13 @@ def enqueue_tip_check(
 
 
 def enqueue_collapse_check(db: Database, hit_id: int, quote: Quote, max_stops: int) -> None:
-    """Live searches around a sentinel collapse: the same day one way, and two round trips."""
+    """Live searches of a sentinel collapse: the same day one way, and round trips.
+
+    The round trip that collapsed is searched, or two usual lengths when a one-way did.
+    """
     depart = date.fromisoformat(quote.depart_date)
-    date_pairs = [date_pair(depart, nights) for nights in COLLAPSE_CHECK_NIGHTS]
+    stays = (None, quote.trip.nights) if quote.return_date else COLLAPSE_CHECK_NIGHTS
+    date_pairs = [date_pair(depart, nights) for nights in stays]
     requests = [
         SearchRequest(
             origins=(quote.origin,),

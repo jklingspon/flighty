@@ -53,7 +53,7 @@ CONTRACT = [
     (schemas.RadarFare, "RadarFare", {"carrier"}),
     (schemas.Throwaway, "Throwaway", {"carrier", "first_seen"}),
     (StoredTip, "Tip", {"price", "first_seen"}),
-    (schemas.Collapse, "Collapse", {"return_date", "reason", *TICKET, *PLACE_DETAILS}),
+    (schemas.Collapse, "Collapse", {"reason", *TICKET, *PLACE_DETAILS}),
     (schemas.CollapseSweep, "CollapseSweep", set()),
     (
         schemas.WatchedTrip,
