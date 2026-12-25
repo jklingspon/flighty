@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { errorMessage, get, outcomeMessage, send } from './api';
+import { errorMessage, get, loadFailure, send } from './api';
 
 function answer(body: string, init: ResponseInit = {}) {
   const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response(body, init)));
@@ -105,15 +105,21 @@ describe('errorMessage', () => {
   });
 });
 
-describe('outcomeMessage', () => {
-  it('reports success once the action finishes', async () => {
-    const action = vi.fn(() => Promise.resolve());
-    await expect(outcomeMessage(action, 'saved home')).resolves.toBe('saved home');
-    expect(action).toHaveBeenCalledOnce();
+describe('loadFailure', () => {
+  it('says that loading failed and why', () => {
+    expect(loadFailure(new Error('Failed to fetch'))).toBe('could not load: Failed to fetch');
   });
+});
 
-  it('reports the failure in place of the success', async () => {
-    const action = () => Promise.reject(new Error('name is taken'));
-    await expect(outcomeMessage(action, 'saved home')).resolves.toBe('name is taken');
+describe('a refused request', () => {
+  const REFUSALS = [
+    { status: 422, detail: 'max_nights must be at least min_nights' },
+    { status: 404, detail: 'no group has id 9' },
+    { status: 409, detail: 'a group named Home already exists' },
+  ];
+
+  it.each(REFUSALS)('fails with the detail of a $status answer', async ({ status, detail }) => {
+    answerJson({ detail }, { status });
+    await expect(send('PUT', 'groups/9', {})).rejects.toThrow(detail);
   });
 });

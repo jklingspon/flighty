@@ -3,14 +3,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { live } from './live.svelte';
 import { createQuery, refreshEvery } from './refresh.svelte';
 
-type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void };
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason: Error) => void;
+};
 
 function deferred<T>(): Deferred<T> {
   let resolve: (value: T) => void = () => undefined;
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
+  let reject: (reason: Error) => void = () => undefined;
+  const promise = new Promise<T>((succeed, fail) => {
+    resolve = succeed;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 async function settled(): Promise<void> {
@@ -105,6 +111,36 @@ describe('createQuery', () => {
     await newer;
     slow.resolve('older');
     await settled();
+    expect(query.value).toBe('newer');
+  });
+
+  it('reports a failed fetch and keeps the last good value', async () => {
+    const answers = [Promise.resolve('good'), Promise.reject(new Error('Bad Gateway'))];
+    const query = mountQuery('', () => answers.shift() ?? Promise.resolve('unexpected'));
+    await settled();
+    await query.refresh();
+    expect(query.value).toBe('good');
+    expect(query.error).toBe('could not load: Bad Gateway');
+  });
+
+  it('clears the failure when the next fetch succeeds', async () => {
+    const answers = [Promise.reject(new Error('Bad Gateway')), Promise.resolve('good')];
+    const query = mountQuery('', () => answers.shift() ?? Promise.resolve('unexpected'));
+    await settled();
+    expect(query.error).toBe('could not load: Bad Gateway');
+    await query.refresh();
+    expect(query.error).toBe('');
+    expect(query.value).toBe('good');
+  });
+
+  it('drops a failure that arrives after a newer answer', async () => {
+    const slow = deferred<string>();
+    const pending = [slow.promise, Promise.resolve('newer')];
+    const query = mountQuery('', () => pending.shift() ?? Promise.resolve('unexpected'));
+    await query.refresh();
+    slow.reject(new Error('timed out'));
+    await settled();
+    expect(query.error).toBe('');
     expect(query.value).toBe('newer');
   });
 

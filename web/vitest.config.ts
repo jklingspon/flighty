@@ -9,6 +9,7 @@ export default mergeConfig(
     test: {
       environment: 'jsdom',
       include: ['src/**/*.test.ts'],
+      setupFiles: ['src/test/setup.ts'],
       coverage: {
         include: ['src/**/*.{ts,svelte}'],
         exclude: ['src/**/*.test.ts', 'src/**/*.d.ts', 'src/test/**', 'src/main.ts'],
