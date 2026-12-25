@@ -1,0 +1,13 @@
+services:
+  flighty:
+    build: .
+    image: flighty:latest
+    restart: unless-stopped
+    ports:
+      - "${FLIGHTY_BIND:-127.0.0.1:8787}:8787"
+    environment:
+      TRAVELPAYOUTS_TOKEN: ${TRAVELPAYOUTS_TOKEN:-}
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      TZ: ${TZ:-America/Los_Angeles}
+    volumes:
+      - ${FLIGHTY_DATA:-./data}:/data

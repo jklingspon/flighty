@@ -1,0 +1,14 @@
+[Unit]
+Description=flighty flight price tracker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/flighty
+EnvironmentFile=%h/flighty/.env
+ExecStart=/usr/bin/env uv run --no-dev flighty serve
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

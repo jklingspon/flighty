@@ -1,0 +1,104 @@
+"""Routes that read the boards of the web interface."""
+
+from flighty.api import schemas
+from flighty.api.best_now import best_now_board
+from flighty.api.boards import (
+    collapse_board,
+    radar_board,
+    recall_report,
+    throwaway_board,
+    tip_board,
+)
+from flighty.api.context import ModelRouter, RunningApp, RunningScanner
+from flighty.api.deal_board import deal_board
+from flighty.api.hidden_city import hidden_city_board, skiplag_board
+from flighty.api.route_detail import route_detail
+from flighty.api.status import overview_counts, system_status
+from flighty.api.watching import hunt_progress
+from flighty.config import SettingValue
+from flighty.db.rows import StoredTip
+from flighty.geo.groups import enabled_airports
+from flighty.trip import ROUND_TRIP
+
+router = ModelRouter()
+
+
+@router.get("/api/overview")
+def overview(app: RunningApp) -> schemas.Overview:
+    return overview_counts(app)
+
+
+@router.get("/api/deals")
+def deals(app: RunningApp, state: str = "active", limit: int = 200) -> list[schemas.Deal]:
+    return deal_board(app, state, limit)
+
+
+@router.get("/api/radar")
+def radar(app: RunningApp, origins: str = "", kind: str = ROUND_TRIP) -> list[schemas.RadarFare]:
+    requested = [code.strip().upper() for code in origins.split(",") if code.strip()]
+    return radar_board(app, requested or enabled_airports(app.db, app.index, "origin"), kind)
+
+
+@router.get("/api/route")
+def route(app: RunningApp, origin: str, destination: str) -> schemas.RouteData:
+    return route_detail(app, origin.upper(), destination.upper())
+
+
+@router.get("/api/hidden-city")
+def hidden_city(app: RunningApp) -> schemas.HiddenCityBoard:
+    return hidden_city_board(app)
+
+
+@router.get("/api/skiplag")
+def skiplag(app: RunningApp, limit: int = 200) -> list[schemas.HiddenCityFare]:
+    return skiplag_board(app, limit)
+
+
+@router.get("/api/throwaways")
+def throwaways(app: RunningApp, limit: int = 100) -> list[schemas.Throwaway]:
+    return throwaway_board(app, limit)
+
+
+@router.get("/api/hunts")
+def hunts(app: RunningApp) -> list[schemas.Hunt]:
+    return hunt_progress(app)
+
+
+@router.get("/api/best-now")
+def best_now(app: RunningApp) -> list[schemas.GroupBest]:
+    return best_now_board(app)
+
+
+@router.get("/api/recall")
+def recall(app: RunningApp) -> schemas.Recall:
+    return recall_report(app)
+
+
+@router.get("/api/collapses")
+def collapses(app: RunningApp) -> schemas.CollapseSweep:
+    return collapse_board(app)
+
+
+@router.get("/api/tips")
+def tips(app: RunningApp, limit: int = 40) -> list[StoredTip]:
+    return tip_board(app, limit)
+
+
+@router.get("/api/system")
+def system(app: RunningApp, scanner: RunningScanner) -> schemas.SystemData:
+    return system_status(app, scanner.arm_count())
+
+
+@router.get("/api/airports")
+def airports(app: RunningApp, q: str) -> list[schemas.AirportMatch]:
+    return [
+        schemas.AirportMatch(
+            iata=found.iata, city=found.city, country=found.country, name=found.name
+        )
+        for found in app.index.search(q)
+    ]
+
+
+@router.get("/api/settings")
+def settings(app: RunningApp) -> dict[str, SettingValue]:
+    return app.settings.all()

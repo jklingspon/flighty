@@ -1,0 +1,555 @@
+# flighty
+
+## NAME
+
+flighty - self-hosted flight price tracker with deal detection and alerts
+
+## SYNOPSIS
+
+    flighty serve
+    flighty doctor
+    flighty scan-once [--probes N]
+    flighty train
+
+## DESCRIPTION
+
+flighty scans air fares from a set of origin airports to the whole world and keeps them in a local
+SQLite database. It scores every fare against the usual price of its route, confirms the cheap ones
+with a live search, alerts on them, and retires them when they can no longer be booked. A web
+interface shows the result.
+
+It runs as one process on one machine and is meant for one household on a private network. It has
+no login. Every fare source is an unofficial one and can stop answering at any time. LIMITS and
+DISCLAIMER state the consequences.
+
+![Feed view](docs/screenshots/feed.png)
+
+The scanner does the following.
+
+- Sweeps one-way fares to every region through Google Flights Explore.
+- Searches exact dates on Google Flights for round trips, watched trips and confirmations.
+- Reads hidden-city fares from Skiplagged.
+- Reads published deals from fare blogs every 2 minutes and searches the same destination from
+  your airports.
+- Flags a price collapse when a route drops to half its usual sweep price.
+- Prices each watched trip over a grid of dates and stay lengths, as one ticket and as separate
+  tickets.
+- Logs the price of individual flights by flight number and date.
+- Solves the cheapest order of a multi-stop trip made of one-way flights.
+- Trains a model of how price moves with the days left before departure.
+
+## REQUIREMENTS
+
+- Python 3.12 or later and [uv](https://docs.astral.sh/uv/)
+- Node 20 or later, to build the web interface
+- Docker, optional
+
+## INSTALLATION
+
+    git clone <repository-url> flighty
+    cd flighty
+    uv sync
+    cp .env.example .env
+    (cd web && npm ci && npm run build)
+    uv run --env-file .env flighty serve
+
+The interface is then at http://127.0.0.1:8787. The first start downloads the airport list from
+OurAirports, creates `data/flighty.sqlite` and seeds example groups with Southern California
+origins. Replace them with your own airports in the Setup view.
+
+To reach the interface from other machines, set `FLIGHTY_HOST` to an address of the host on your
+network. There is no login, so keep it off public addresses.
+
+### Docker Compose
+
+    cp .env.example .env
+    docker compose up -d --build
+
+`FLIGHTY_BIND` in `.env` is the host address and port the container is published on. It defaults
+to 127.0.0.1:8787.
+
+### Remote host without the compose plugin
+
+    deploy/deploy.sh <ssh-host> <bind-address>
+
+The script copies the project to `~/flighty` on the host, builds the image there and starts a
+container named `flighty` with host networking and the restart policy `unless-stopped`. The local
+`data` directory seeds the remote one on the first run and is never copied again.
+
+### systemd
+
+`deploy/flighty.service` is a user unit that runs `uv run flighty serve` from `~/flighty` with the
+variables in `~/flighty/.env`.
+
+Run one copy per public network address. Two scanners behind one address double the request rate
+that the fare sources see.
+
+## COMMANDS
+
+| Command | Action |
+|---|---|
+| `flighty serve` | Runs the scanner and the web interface. |
+| `flighty doctor` | Sends one live request to each fare source and prints the cheapest quote from each. |
+| `flighty scan-once --probes N` | Runs N scan requests (6 by default) and prints the best-scored fares. |
+| `flighty train` | Trains the timing model now. |
+
+Each command is run as `uv run --env-file .env flighty <command>`.
+
+## ENVIRONMENT
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FLIGHTY_HOST` | 127.0.0.1 | Listen address without Docker. |
+| `FLIGHTY_PORT` | 8787 | Listen port. |
+| `FLIGHTY_DATA_DIR` | `./data` | Data directory without Docker. |
+| `FLIGHTY_WEB_DIR` | `./web/dist` | Built web interface. |
+| `FLIGHTY_BIND` | 127.0.0.1:8787 | Published address and port with Docker Compose. |
+| `FLIGHTY_DATA` | `./data` | Host directory mounted as the data directory with Docker Compose. |
+| `TZ` | America/Los_Angeles | Time zone. The daily request budget resets at local midnight. |
+| `DISCORD_WEBHOOK_URL` | empty | Webhook for alerts. The setting `alert.discord_webhook_url` overrides it. |
+| `TRAVELPAYOUTS_TOKEN` | empty | Enables the Travelpayouts cached-fare feed. |
+
+## FILES
+
+| Path | Content |
+|---|---|
+| `data/flighty.sqlite` | All state. SQLite in WAL mode. |
+| `data/ref/` | Cached airport list. |
+| `data/models/` | Trained timing models. |
+| `.env` | Environment variables. Never commit it. |
+
+Moving flighty to another host means copying the data directory and `.env`.
+
+## VIEWS
+
+The number keys 1 to 7 switch views. Every table sorts by a click on a column header.
+
+### 1 Feed
+
+The screenshot under DESCRIPTION shows the Feed. It holds six panes.
+
+**deals** lists fares that scored as deals. A row reads as follows.
+
+    deal  LAX > YVR  Vancouver  one way  $53  typical $128  -59%  z -3.1  Sat 03/06/27  Flair Airlines +$45 carry-on  econ  nonstop, 3h 05m  live  27m  book
+
+The one-way fare from Los Angeles to Vancouver costs $53. The usual price is $128, so the fare is
+59% below it and 3.1 deviations below typical (see SCORING). Flair charges about $45 for a carry-on
+bag. `live` means a search confirmed the fare 27 minutes ago, and `book` opens the same search on
+Google Flights. The `cheaper` column names another of your airports that has a lower live fare to
+the same place. The `missed` filter lists expired deals with the reason each one ended.
+
+**best now by group** lists complete trips per destination group, whether or not they are deals.
+
+    Pacific Northwest  round trip  LAX > SEA Wed 04/14/27  SEA > LAX Thu 04/22/27            8n  Frontier Airlines  -71%  $66  both flights
+                       2 one-ways  LAX > SEA Wed 06/02/27  SEA > LAX Wed 06/09/27 10:18am    7n  Frontier Airlines        $82  out $49  back $33
+
+The first row is the most underpriced round-trip ticket of the group. The second row joins the
+most underpriced one-way out with the cheapest one-way home found 4 or 7 nights later. The total
+covers both directions, and each ticket has its own booking link.
+
+**price collapses** lists sentinel hits (see SENTINEL SWEEP). **watched trips** lists the cheapest
+dates of each watch rule (see WATCH RULES). **published deals** lists posts from fare blogs (see
+PUBLISHED DEALS). **hidden-city** lists hidden-city trips and one-ways (see HIDDEN-CITY FARES).
+
+The status line at the bottom shows live deals, stored fares and routes, queued searches, and the
+Google requests used today against the daily budget.
+
+### 2 Radar
+
+![Radar view](docs/screenshots/radar.png)
+
+A world map of the best fare per destination from the selected origins, and the same fares as a
+ranked table.
+
+### 3 Route
+
+![Route view](docs/screenshots/route.png)
+
+One origin and destination pair. The panes show round trips by departure date and length, the
+cheapest price per trip length, price history, one-way fares by departure date, the booking window
+from the timing model, the cheapest current fares, and the tracked flights of the route with the
+first, lowest and current price of each flight number. `sweep dates` queues searches over the
+travel horizon for this route.
+
+### 4 Chains
+
+![Chains view](docs/screenshots/chains.png)
+
+The cheapest order of a trip with several stops (see CHAINS).
+
+### 5 Skiplag
+
+![Skiplag view](docs/screenshots/skiplag.png)
+
+Hidden-city fares, and round trips that cost less than the one-way on the same day.
+
+### 6 Setup
+
+![Setup view](docs/screenshots/setup.png)
+
+Origin groups, destination groups with a priority, watch rules and every setting. A field saves
+when the cursor leaves it, and a change takes effect without a restart. A group is a
+comma-separated list of airport codes, cities, countries or continents, for example
+`YVR, SEA, BLI`, `Japan` or `Europe`.
+
+### 7 System
+
+![System view](docs/screenshots/system.png)
+
+Health of each fare source, accuracy of each source against live searches, recent requests, the
+scheduler's most productive slices, the state of the timing model, and the recall table (see
+PUBLISHED DEALS).
+
+## DATA SOURCES
+
+| Source | Use |
+|---|---|
+| Google Flights search | Live prices for one route and date pair, through the `fli` library. |
+| Google Flights Explore | Cheapest one-way fare from one origin to every destination in a region. |
+| Google price insight | Typical range of a route and 60 days of prices for a searched trip. |
+| Skiplagged | Fares to anywhere and hidden-city itineraries. |
+| Travelpayouts Data API | Cached fares from Aviasales searches. Optional and thin for US origins. |
+| Fare blogs and Bluesky | Published deals. |
+
+Google search requests are paced at one every 6 seconds (`scan.min_interval_s`) up to 12,000 a
+day (`scan.daily_budget`). The price insight arrives inside every search reply and costs no extra
+request. Explore refuses about 40% of requests at random. It answers round-trip requests with
+one-way prices, so flighty uses it for one-way prices only and follows the cheapest destinations
+with a real round-trip search.
+
+A source that answers with a block, or fails three requests in a row, is paused for a minute. The
+pause doubles up to an hour while the failures continue.
+
+Prices are base fares for one adult in the `currency` setting. A round-trip price is stored only
+when a round-trip search for that exact date pair returned it. Departure times and flight numbers
+are stored for fares that came from a Google search. A round-trip fare carries them for the
+outbound flight only.
+
+A booking link opens Google Flights on the exact flights of a fare that came from a Google search.
+For a one-way that is the booking page of the itinerary. For a round trip it is the choice of
+return flights with the outbound already selected. Any other fare links to the search results for
+its route, dates and cabin.
+
+Every hour flighty re-prices two stored fares per trip type from each source other than Google
+search. The System view lists the share that matched over the last 7 days. A source that quotes
+below the live price in more than 20% of at least 8 checks is excluded until its rate recovers
+(`audit.min_match_rate`).
+
+## SCORING
+
+Each route has a typical price. It starts from Google's typical range for the route when a search
+has returned one, and from an estimate by flight distance otherwise. It moves toward the median of
+the route's own observed prices as they accumulate.
+
+A fare is scored against the lowest typical price among all your origin airports for the same
+destination. A fare from a small airport is therefore judged against the cheapest airport nearby.
+
+The z-score of a fare is the distance of its log price from the log typical price, in deviations.
+The deviation is the median absolute deviation of the route's log prices, scaled to a standard
+deviation. A few outliers barely move it.
+
+| Tier | Condition |
+|---|---|
+| deal | z at or below -2 (`deal.z_threshold`) on a route with at least 8 observations (`deal.min_history`) or a known Google range |
+| mistake | z at or below -3.5 (`deal.mistake_z`) and a price at most 35% of typical (`deal.mistake_ratio`) |
+
+A live deal is re-checked on a schedule that starts at 30 minutes (15 for a mistake fare) and
+doubles up to 12 hours while the fare holds. A deal expires when two checks in a row find no such
+fare or the price has returned to normal. The Discord message is then edited to say so.
+
+A new deal queues searches on the dates around it, on the same destination from the other origins,
+and on other airports in the same country, because airline sales span many routes.
+
+## SENTINEL SWEEP
+
+A mistake fare covers many dates and lives for minutes to hours. A sparse sweep that repeats
+quickly therefore finds it sooner than a dense sweep that repeats slowly.
+
+A slot is an origin (`sentinel.origins`), one of six world regions and a cabin (economy or
+business). Two origins make 24 slots. The sentinel sends one Explore request per slot for a random
+date inside the travel horizon, and the slot that has waited longest runs next. Two of every three
+Explore requests go to the sentinel. A full cycle takes 20 minutes to an hour because Explore
+refuses many requests.
+
+A price is flagged as a collapse in two cases.
+
+1. The route has at least 4 earlier sweep prices and the new price is half their median or less.
+2. The route is longer than 4,000 km and the price is below 1.2 cents per km in economy or 4.5
+   cents per km in business. This case needs no history.
+
+A collapse is alerted at once and marked unconfirmed. Three live searches then run at top priority
+(the same day one way, and round trips of 7 and 10 nights). Explore prices can be stale, so the
+live price is the one to trust.
+
+## PUBLISHED DEALS
+
+People find most mistake fares before any scan does. flighty reads deal feeds (`tips.feeds`), the
+Secret Flying pages (`tips.pages`), Bluesky accounts (`tips.bluesky`) and general travel blogs
+(`tips.news_feeds`) every 2 minutes. General blogs are kept only when a post says mistake fare or
+error fare. A source that has not changed answers with an empty reply.
+
+Each new item is matched against your origins and against the cities and countries of your
+destination groups. A filing error usually affects an airline's whole market, so a post about
+another departure city still matters. For a fresh item that names a wanted destination, flighty
+queues 8 round-trip searches from your origins to that destination over the next 9 months at top
+priority.
+
+The System view holds the recall table. It lists the published deals of the last 30 days that
+named one of your origins and one of your destinations, with one of three outcomes.
+
+| Outcome | Meaning |
+|---|---|
+| found first | flighty had a deal or a collapse for the destination before the post. |
+| found after the post | flighty found one later. The delay is shown. |
+| missed | Nothing was detected within 2 days of the post. |
+
+## WATCH RULES
+
+A watch rule names origins, destinations, a trip type, an optional departure window, a range of
+nights, a price ceiling and a stop limit. Any confirmed fare that fits is listed under watched
+trips and alerted, deal or no deal. A rule alerts again only when a fare beats the best price it
+has already announced by 3%.
+
+### Hunts
+
+Each enabled rule runs a hunt, which is a set of searches reserved for that trip. The first rounds
+cover one departure per week across the rule's dates, each with a short, a middle and a long stay.
+Each search sends up to 7 origin and 7 destination airports at once and stores the cheapest price
+for the date pair. Later rounds search the days and stay lengths next to the 3 cheapest date
+pairs. When nothing new is left, the oldest pairs are searched again after 24 hours. A round is 12
+searches (`hunt.searches_per_round`).
+
+### Split tickets
+
+For the 2 cheapest round-trip date pairs of each hunt, flighty prices the trip as separate
+tickets in two ways.
+
+1. Two one-way tickets, out and back. This also covers flying into one airport and home from
+   another, and mixing airlines.
+2. A detour through a hub (`split.hubs`). A round trip to the hub is joined with a round trip from
+   the hub onward, with one night at the hub in each direction.
+
+A plan is shown only when it beats the through fare of the same dates by 15% and by $75. Separate
+tickets carry no protection. A missed connection is at the traveller's cost.
+
+## HIDDEN-CITY FARES
+
+A hidden-city fare is a ticket to a further city that costs less than a ticket to its layover. The
+traveller leaves at the layover. It works only as a one-way with carry-on bags, because the airline
+cancels the remaining flights after a skipped leg. Airlines forbid the practice in their conditions
+of carriage (see DISCLAIMER).
+
+flighty prices the way home as a separate ordinary one-way. Every 15 minutes it takes the 6
+hidden-city fares with the largest saving. For stays of 4 and 7 nights it searches a one-way from
+the layover city back to your origins and the ordinary round trip on the same dates. The Feed
+lists a pair when it costs at least 15% and $40 less than that round trip.
+
+## CHAINS
+
+The chain builder takes a home airport set, a list of stops with minimum and maximum nights, and a
+date window. It returns the cheapest sequence of one-way flights that visits every stop in any
+order and comes home. The solver is an exact dynamic programme over the set of visited stops, the
+current stop and the day. It handles up to 9 stops. It reads stored one-way fares, so a new trip
+starts with the scan button, which queues one search per leg and day, up to 900 searches.
+
+## TIMING MODEL
+
+A LightGBM quantile model learns how lead time, weekday, month and trip length move a fare around
+the typical price of its route. It trains once a day when at least 3,000 price points exist.
+Google's 60-day history of each searched trip counts toward that number.
+
+The Route view shows the expected price by days before departure and a buy, hold or wait signal
+with the estimated chance of a 10% drop within 14 days. The System view reports the model's error
+on held-out recent data beside the error of the route median alone. A model that does worse than
+the median is withheld.
+
+## SCHEDULING
+
+The scanner divides the search space into slices. A slice is an origin, a destination or region, a
+departure month and a trip type. Thompson sampling picks the next slice. It favours slices that
+recently produced deals or new lows, slices in heavily weighted groups and slices not visited for
+a while.
+
+Searches that something else asked for wait in a priority queue and run before the next slice.
+
+| Priority | Search |
+|---|---|
+| 10 | Published deal check, collapse confirmation |
+| 9 | Check requested from a fare row |
+| 8 | Date sweep of a route |
+| 7 | Chain legs |
+| 6 | Source accuracy audit |
+| 5 | Dates and airports next to a new deal |
+| 4.5 | One-way home for the best-now table |
+| 4 | Other routes of a sale |
+| 3.5 | Hidden-city return and comparison |
+| 3.2 | Split tickets |
+| 3 | Hunt |
+| 2 | Follow-up round trip of an Explore result |
+
+## ALERTS
+
+Ordinary deals go to Discord in a digest every 60 minutes (`alert.digest_interval_min`). Mistake
+fares, price collapses, watch-rule matches and published deals are posted at once.
+
+Mistake fares, collapses and published mistake fares also go to a phone through
+[ntfy](https://ntfy.sh). Subscribe to a topic name that is hard to guess in the ntfy app and store
+its address in `alert.ntfy_url`, for example `https://ntfy.sh/<topic>`. The messages are sent at
+the highest priority.
+
+A watchdog checks every minute for the last successful Google request. When none has succeeded
+for 15 minutes (`alert.silence_after_min`) it sends one notice, and it arms again once Google
+answers.
+
+## SETTINGS
+
+All settings are edited in the Setup view or through `PUT /api/settings`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `scan.enabled` | true | Runs the scanner. |
+| `scan.min_interval_s` | 6.0 | Seconds between Google search requests. |
+| `scan.daily_budget` | 12000 | Google requests per local day. |
+| `scan.verify_budget_share` | 0.3 | Share of the budget reserved for confirming and re-checking fares. |
+| `scan.arm_max_age_h` | 96 | Hours after which an unvisited slice is forced to run. |
+| `trip.min_nights`, `trip.max_nights` | 1, 60 | Stay lengths that scans sample. |
+| `trip.min_lead_days` | 5 | Earliest departure, in days from today. |
+| `trip.horizon_days` | 330 | Latest departure, in days from today. |
+| `trip.max_stops` | 2 | Stop limit of every search. |
+| `deal.z_threshold` | -2.0 | z at or below which a fare is a deal. |
+| `deal.mistake_z` | -3.5 | z at or below which a fare can be a mistake fare. |
+| `deal.mistake_ratio` | 0.35 | Highest share of the typical price for a mistake fare. |
+| `deal.min_price` | 15.0 | Fares below this price are ignored. |
+| `deal.min_history` | 8 | Observations a route needs before it can produce a deal. |
+| `fare.stale_after_h` | 72 | Hours without a sighting before a fare is marked stale. |
+| `fare.expire_after_h` | 240 | Hours without a sighting before a fare is dropped. |
+| `skiplag.min_saving_ratio` | 0.2 | Smallest saving of a stored hidden-city fare. |
+| `alert.digest_interval_min` | 60 | Minutes between deal digests. |
+| `alert.route_cooldown_h` | 24 | Hours before the same route is alerted again. |
+| `alert.discord_webhook_url` | empty | Discord webhook. |
+| `alert.ntfy_url` | empty | ntfy topic address. |
+| `alert.silence_after_min` | 15 | Minutes without a Google reply before the watchdog fires. |
+| `audit.min_match_rate` | 0.8 | Match rate below which a source is excluded. |
+| `sentinel.origins` | LAX, SAN | Origins of the sentinel sweep. |
+| `hunt.searches_per_round` | 12 | Searches per hunt round. |
+| `split.hubs` | 20 hubs | Hubs tried for split tickets. |
+| `tips.enabled` | true | Reads published deals. |
+| `tips.feeds`, `tips.pages`, `tips.bluesky`, `tips.news_feeds` | see `config.py` | Sources of published deals. |
+| `tips.keywords` | Orange County, Southern California | Extra phrases that mark a post as local. |
+| `currency` | USD | Currency of every price. |
+
+`sentinel.origins`, `tips.keywords` and the seeded groups describe Southern California and need
+changing elsewhere.
+
+## HTTP API
+
+The interface uses a JSON API on the same port. It has no authentication. A request body that does
+not fit answers 422, an unknown id answers 404, and a duplicate group name answers 409. The schema
+of every request and response is served at `/api/openapi.json`.
+
+| Method and path | Result |
+|---|---|
+| `GET /api/overview` | Counters of the status line. |
+| `GET /api/deals` | Deals, filtered by `state`. |
+| `GET /api/best-now` | Complete trips per destination group. |
+| `GET /api/radar` | Best fare per destination from the given origins. |
+| `GET /api/route` | Fares, history, timing and tracked flights of one route. |
+| `GET /api/collapses` | Sentinel hits. |
+| `GET /api/hunts` | Cheapest date pairs and split plans of each watch rule. |
+| `GET /api/hidden-city`, `GET /api/skiplag`, `GET /api/throwaways` | Hidden-city trips, hidden-city one-ways, round trips cheaper than a one-way. |
+| `GET /api/tips`, `GET /api/recall` | Published deals and the recall table. |
+| `GET /api/system` | Source health, audit, scheduler and model state. |
+| `GET /api/airports` | Airport search. |
+| `GET`, `PUT /api/settings` | Reads and changes settings. |
+| `GET`, `POST /api/groups`, `PUT`, `DELETE /api/groups/{id}` | Origin and destination groups. |
+| `POST /api/groups/resolve` | Airports that a group text resolves to. |
+| `GET`, `POST /api/rules`, `PUT`, `DELETE /api/rules/{id}`, `GET /api/rules/matches` | Watch rules and their matches. |
+| `POST /api/route/sweep` | Queues a date sweep of a route. |
+| `POST /api/fare/check` | Queues a live check of one fare. |
+| `POST /api/chains/solve`, `POST /api/chains/scan` | Solves a chain, queues its searches. |
+| `GET /api/events` | Server-sent events for live updates. |
+
+## ARCHITECTURE
+
+    src/flighty/
+        providers/   fare sources and request pacing
+        scan/        scanner lanes, job queue, sentinel, hunts, split tickets, flight log
+        analysis/    typical prices, deal lifecycle, source audit, recall
+        learn/       timing model
+        chain/       multi-stop solver
+        tips/        published-deal reader
+        geo/         airport index and place groups
+        alerts/      Discord, ntfy, watch rules
+        api/         HTTP API
+        db/          schema, connection and typed rows
+    web/src/         Svelte interface
+    tests/           test suite
+
+One process runs the HTTP server and the scanner. The scanner has one thread per lane, and each
+lane spends the request budget of one source at that source's pace. A maintenance lane ages fares,
+sends digests, reads published deals and trains the model. All threads share one SQLite database
+in WAL mode. The interface receives changes over server-sent events.
+
+## DEVELOPMENT
+
+    uv run ruff check src tests scripts
+    uv run ruff format --check src tests scripts
+    uv run pytest
+    uv run python scripts/benchmark.py --searches 1000
+    cd web && npm run lint && npm run check && npm test && npm run build
+
+`pytest` prints line coverage of the package. The tests use hand-written sample data and never call
+a live fare source. They include a contract test that compares every API response model with its
+TypeScript type in `web/src/lib/types.ts`, and query plan tests that fail when a hot query scans a
+whole table. `scripts/benchmark.py` fills a temporary database and prints the median time of
+ingest and of the main read endpoints. `npm run dev` serves the interface with hot reload, and the
+variable `FLIGHTY_API` points it at a running flighty.
+
+## LIMITS
+
+- The interface and the API have no authentication. Anyone who can reach the port can change
+  settings and queue searches.
+- The Google and Skiplagged sources are read through undocumented endpoints. They can break
+  without notice.
+- A price is a snapshot. A fare can be gone when an alert arrives, and the price at checkout can
+  differ.
+- Typical prices, carry-on fees, collapse floors and the timing model are estimates. The carry-on
+  fees are a hand-kept table in `src/flighty/analysis/bags.py` and are shown beside the price
+  without being added to it.
+- Scans price economy for one adult. Business class appears only in the sentinel sweep.
+- Multi-city tickets on one booking are not priced.
+- Deals are scored per route and date pair. The flight log records prices per flight number and
+  does not yet feed the score.
+- Fares from Explore sweeps carry no departure time and no flight number.
+
+## DISCLAIMER
+
+flighty is provided as is, without warranty of any kind, as stated in the LICENSE file.
+
+The author and contributors accept no responsibility and no liability for the actions of any
+person who installs, runs, modifies or distributes this software, for any use of it, or for any
+consequence of its use. This covers, without limitation, violations of the terms of service of
+any website or data provider, breaches of an airline's conditions of carriage, cancelled or
+refused tickets, closed loyalty accounts, blocked network addresses, missed connections, wrong or
+outdated prices, and any financial loss.
+
+Whoever runs flighty is solely responsible for how they run it and for complying with the laws,
+contracts and terms of service that apply to them. Automated access may be against the terms of
+the sites that flighty reads. Hidden-city ticketing is against the conditions of carriage of most
+airlines.
+
+flighty is not affiliated with, endorsed by or sponsored by Google, Skiplagged, Travelpayouts, any
+airline or any site it reads. All product names belong to their owners. Nothing in this project is
+travel, legal or financial advice.
+
+## LICENSE
+
+Copyright (C) 2026 jklingspon
+
+flighty is free software. You may redistribute it and modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License or,
+at your option, any later version. It is distributed without any warranty, including the implied
+warranties of merchantability and fitness for a particular purpose. See [LICENSE](LICENSE) for the
+full text.
+
+The bundled Iosevka typeface is under the SIL Open Font License 1.1.

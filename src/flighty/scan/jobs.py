@@ -1,0 +1,318 @@
+"""Persistent queue of one-off probes requested by deals, sweeps and the chain builder."""
+
+import itertools
+import json
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
+from datetime import date, timedelta
+from typing import Any
+
+from flighty.analysis.audit import AuditedFare
+from flighty.clock import date_pair, days_from_today, now, today
+from flighty.config import Settings
+from flighty.db import Database, insert_into, named
+from flighty.db.rows import Deal
+from flighty.providers import ECONOMY, Quote, SearchRequest
+from flighty.scan.trip_length import sample_nights, sweep_lengths
+from flighty.trip import Trip
+
+SEARCH = "search"
+SKIPLAGGED = "skiplagged"
+NEIGHBOR_DAY_OFFSETS = (-3, -2, -1, 1, 2, 3)
+NEIGHBOR_PRIORITY = 5.0
+SWEEP_PRIORITY = 8.0
+SWEEP_STEP_DAYS = 10
+SWEEP_HORIZON_DAYS = 180
+SWEEP_EXTRA_LEAD_DAYS = 2
+FOLLOW_UP_PRIORITY = 2.0
+FOLLOW_UP_TAG_PREFIX = "follow:"
+AUDIT_PRIORITY = 6.0
+AUDIT_TAG_PREFIX = "audit:"
+CHECK_PRIORITY = 9.0
+ONE_WAY_MATCH_PRIORITY = 1.5
+SALE_PRIORITY = 4.0
+TIP_PRIORITY = 10.0
+TIP_CHECK_WEEKS = (3, 6, 9, 13, 18, 24, 30, 38)
+TIP_CHECK_NIGHTS = (7, 10)
+COLLAPSE_CHECK_NIGHTS = (None, 7, 10)
+NEXT_QUEUED = (
+    "SELECT id, tag, payload FROM job WHERE state = 'queued' AND kind = ? "
+    "ORDER BY priority DESC, id LIMIT 1"
+)
+Route = tuple[str, str]
+Payload = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class NewJob:
+    kind: str
+    payload: str
+    priority: float
+    tag: str
+    created_at: int
+
+
+ENQUEUE = insert_into("job", ("kind", "payload", "priority", "tag", "created_at"))
+
+
+@dataclass(frozen=True)
+class SearchJob:
+    id: int
+    tag: str
+    request: SearchRequest
+    audited: AuditedFare | None
+
+
+@dataclass(frozen=True)
+class SkiplaggedJob:
+    id: int
+    origin: str
+    destination: str
+    depart_date: str
+
+
+@dataclass(frozen=True)
+class FinishedSearch:
+    """A search job that succeeded: its tag, its request and the quotes it found."""
+
+    tag: str
+    request: SearchRequest
+    quotes: list[Quote]
+
+
+@dataclass(frozen=True)
+class Progress:
+    queued: int
+    finished: int
+
+
+def enqueue_search(db: Database, request: SearchRequest, priority: float, tag: str) -> None:
+    enqueue_searches(db, [request], priority, tag)
+
+
+def enqueue_searches(
+    db: Database, requests: Iterable[SearchRequest], priority: float, tag: str
+) -> None:
+    """Queues the searches under one tag in a single write."""
+    created_at = now()
+    queued = [
+        NewJob(SEARCH, json.dumps(asdict(request)), priority, tag, created_at)
+        for request in requests
+    ]
+    db.executemany(ENQUEUE, [named(job) for job in queued])
+
+
+def enqueue_skiplagged(db: Database, origin: str, destination: str, depart_date: str) -> None:
+    payload = {"origin": origin, "destination": destination, "depart_date": depart_date}
+    tag = f"skiplag:{origin}-{destination}:{depart_date}"
+    if not is_queued(db, tag):
+        job = NewJob(SKIPLAGGED, json.dumps(payload), NEIGHBOR_PRIORITY, tag, now())
+        db.execute(ENQUEUE, named(job))
+
+
+def is_queued(db: Database, tag: str) -> bool:
+    return bool(db.scalar("SELECT 1 FROM job WHERE tag = ? AND state = 'queued'", (tag,)))
+
+
+def next_search_job(db: Database) -> SearchJob | None:
+    queued = db.one(NEXT_QUEUED, (SEARCH,))
+    if queued is None:
+        return None
+    payload = json.loads(queued["payload"])
+    request = search_request_from(payload)
+    return SearchJob(queued["id"], queued["tag"], request, _audited(request, payload))
+
+
+def next_skiplagged_job(db: Database) -> SkiplaggedJob | None:
+    queued = db.one(NEXT_QUEUED, (SKIPLAGGED,))
+    if queued is None:
+        return None
+    return SkiplaggedJob(queued["id"], **json.loads(queued["payload"]))
+
+
+def finish_job(db: Database, job_id: int, ok: bool) -> None:
+    db.execute("UPDATE job SET state = ? WHERE id = ?", ("done" if ok else "failed", job_id))
+
+
+def search_request_from(payload: Payload) -> SearchRequest:
+    return SearchRequest(
+        origins=tuple(payload["origins"]),
+        destinations=tuple(payload["destinations"]),
+        depart_date=payload["depart_date"],
+        return_date=payload["return_date"],
+        max_stops=payload["max_stops"],
+        layover_airports=tuple(payload["layover_airports"]),
+        cabin=payload.get("cabin", ECONOMY),
+    )
+
+
+def progress(db: Database, tag: str) -> Progress:
+    rows = db.query("SELECT state, COUNT(*) AS n FROM job WHERE tag = ? GROUP BY state", (tag,))
+    counts = {row["state"]: row["n"] for row in rows}
+    finished = counts.get("done", 0) + counts.get("failed", 0)
+    return Progress(queued=counts.get("queued", 0), finished=finished)
+
+
+def enqueue_neighbors(db: Database, deal: Deal, max_stops: int) -> int:
+    depart = date.fromisoformat(deal.depart_date)
+    nights = deal.trip.nights
+    date_pairs = [
+        date_pair(depart + timedelta(days=offset), nights) for offset in NEIGHBOR_DAY_OFFSETS
+    ]
+    if nights is not None:
+        date_pairs += [
+            date_pair(depart, nights + offset)
+            for offset in NEIGHBOR_DAY_OFFSETS
+            if nights + offset > 0
+        ]
+    route = (deal.origin, deal.destination)
+    return _enqueue_sweep(db, route, date_pairs, max_stops, NEIGHBOR_PRIORITY)
+
+
+def enqueue_route_sweep(db: Database, settings: Settings, origin: str, destination: str) -> int:
+    first = days_from_today(settings.get("trip.min_lead_days") + SWEEP_EXTRA_LEAD_DAYS)
+    departures = [
+        first + timedelta(days=offset) for offset in range(0, SWEEP_HORIZON_DAYS, SWEEP_STEP_DAYS)
+    ]
+    lengths = sweep_lengths(settings)
+    date_pairs = [date_pair(depart, None) for depart in departures]
+    date_pairs += [date_pair(depart, nights) for depart in departures for nights in lengths]
+    max_stops = settings.get("trip.max_stops")
+    return _enqueue_sweep(db, (origin, destination), date_pairs, max_stops, SWEEP_PRIORITY)
+
+
+def enqueue_audit(db: Database, fare: AuditedFare, max_stops: int) -> None:
+    request = _single_route_request(fare.trip, max_stops)
+    payload = asdict(request) | {"audited": {"source": fare.source, "price": fare.price}}
+    tag = AUDIT_TAG_PREFIX + fare.source
+    job = NewJob(SEARCH, json.dumps(payload), AUDIT_PRIORITY, tag, now())
+    db.execute(ENQUEUE, named(job))
+
+
+def queued_audits(db: Database) -> int:
+    return db.scalar(
+        "SELECT COUNT(*) FROM job WHERE state = 'queued' AND tag LIKE ?",
+        (AUDIT_TAG_PREFIX + "%",),
+    )
+
+
+def enqueue_fare_check(db: Database, trip: Trip, max_stops: int) -> int:
+    """A search the user asked for on one stored fare. Returns how many were queued."""
+    tag = f"check:{trip.origin}-{trip.destination}"
+    if is_queued(db, tag):
+        return 0
+    enqueue_search(db, _single_route_request(trip, max_stops), CHECK_PRIORITY, tag)
+    return 1
+
+
+def enqueue_tip_check(
+    db: Database, tip_id: int, origins: list[str], destinations: tuple[str, ...], max_stops: int
+) -> None:
+    """Prices a published deal's destination from the user's own origins across the horizon."""
+    first_day = today()
+    stays = itertools.cycle(TIP_CHECK_NIGHTS)
+    date_pairs = [
+        date_pair(first_day + timedelta(weeks=weeks), nights)
+        for weeks, nights in zip(TIP_CHECK_WEEKS, stays, strict=False)
+    ]
+    requests = [
+        SearchRequest(tuple(origins), destinations, depart_date, return_date, max_stops)
+        for depart_date, return_date in date_pairs
+    ]
+    enqueue_searches(db, requests, TIP_PRIORITY, f"tip:{tip_id}")
+
+
+def enqueue_collapse_check(db: Database, hit_id: int, quote: Quote, max_stops: int) -> None:
+    """Live searches around a sentinel collapse: the same day one way, and two round trips."""
+    depart = date.fromisoformat(quote.depart_date)
+    date_pairs = [date_pair(depart, nights) for nights in COLLAPSE_CHECK_NIGHTS]
+    requests = [
+        SearchRequest(
+            origins=(quote.origin,),
+            destinations=(quote.destination,),
+            depart_date=depart_date,
+            return_date=return_date,
+            max_stops=max_stops,
+            cabin=quote.cabin,
+        )
+        for depart_date, return_date in date_pairs
+    ]
+    enqueue_searches(db, requests, TIP_PRIORITY, f"sentinel:{hit_id}")
+
+
+def enqueue_sale_siblings(db: Database, deal: Deal, routes: list[Route], max_stops: int) -> None:
+    """Airline sales span routes, so a deal's dates are searched on its sibling routes."""
+    requests = [
+        SearchRequest((origin,), (destination,), deal.depart_date, deal.return_date, max_stops)
+        for origin, destination in routes
+    ]
+    enqueue_searches(db, requests, SALE_PRIORITY, f"sale:{deal.id}")
+
+
+def enqueue_one_way_match(db: Database, round_trip: Trip, max_stops: int) -> None:
+    """Prices the one-way on a round trip's outbound date, once per route and date."""
+    tag = f"throwaway:{round_trip.origin}-{round_trip.destination}:{round_trip.depart_date}"
+    was_queued_before = db.scalar("SELECT 1 FROM job WHERE tag = ?", (tag,))
+    if was_queued_before:
+        return
+    request = _single_route_request(round_trip.outbound, max_stops)
+    enqueue_search(db, request, ONE_WAY_MATCH_PRIORITY, tag)
+
+
+def enqueue_round_trip_follow_up(
+    db: Database, settings: Settings, origin: str, destination: str, depart_date: str
+) -> None:
+    """Prices a round trip on a route whose one-way fare looked cheap in Explore."""
+    back = date.fromisoformat(depart_date) + timedelta(days=sample_nights(settings))
+    request = SearchRequest(
+        (origin,), (destination,), depart_date, back.isoformat(), settings.get("trip.max_stops")
+    )
+    enqueue_search(db, request, FOLLOW_UP_PRIORITY, f"{FOLLOW_UP_TAG_PREFIX}{origin}-{destination}")
+
+
+def queued_follow_ups(db: Database) -> int:
+    return db.scalar(
+        "SELECT COUNT(*) FROM job WHERE state = 'queued' AND tag LIKE ?",
+        (FOLLOW_UP_TAG_PREFIX + "%",),
+    )
+
+
+def sweep_tag(origin: str, destination: str) -> str:
+    return f"sweep:{origin}-{destination}"
+
+
+def _single_route_request(trip: Trip, max_stops: int) -> SearchRequest:
+    """An economy search of the trip's route and dates, whatever cabin the trip names."""
+    return SearchRequest(
+        (trip.origin,), (trip.destination,), trip.depart_date, trip.return_date, max_stops
+    )
+
+
+def _audited(request: SearchRequest, payload: Payload) -> AuditedFare | None:
+    """The stored price an audit search is to be compared with, when the job is an audit."""
+    stored = payload.get("audited")
+    if stored is None:
+        return None
+    trip = Trip(
+        request.origins[0], request.destinations[0], request.depart_date, request.return_date
+    )
+    return AuditedFare(stored["source"], stored["price"], trip)
+
+
+def _enqueue_sweep(
+    db: Database,
+    route: Route,
+    date_pairs: list[tuple[str, str]],
+    max_stops: int,
+    priority: float,
+) -> int:
+    """Queues one search of the route per date pair that is still ahead."""
+    origin, destination = route
+    earliest = today().isoformat()
+    future_pairs = [pair for pair in date_pairs if pair[0] > earliest]
+    requests = [
+        SearchRequest((origin,), (destination,), depart_date, return_date, max_stops)
+        for depart_date, return_date in future_pairs
+    ]
+    enqueue_searches(db, requests, priority, sweep_tag(origin, destination))
+    return len(future_pairs)

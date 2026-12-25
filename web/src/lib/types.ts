@@ -1,0 +1,404 @@
+export type TripKind = 'ow' | 'rt';
+
+export type FlightDetails = {
+  stops: number | null;
+  duration_min: number | null;
+  via: string;
+  t_depart: string;
+  flight_numbers: string;
+};
+
+type Ticket = {
+  airline: string;
+  nights: number | null;
+  link: string;
+  bag_fee: number;
+};
+
+type DestinationPlace = {
+  city?: string;
+  country?: string;
+  continent?: string;
+  lat?: number;
+  lon?: number;
+};
+
+export type Deal = FlightDetails &
+  Ticket &
+  DestinationPlace & {
+    id: number;
+    origin: string;
+    destination: string;
+    kind: TripKind;
+    depart_date: string;
+    return_date: string;
+    price: number;
+    expected: number;
+    z: number;
+    tier: 'deal' | 'mistake';
+    state: 'candidate' | 'live' | 'expired';
+    cabin: string;
+    created_at: number;
+    verified_at: number | null;
+    expired_at: number | null;
+    expiry_reason: string;
+    expired_price: number | null;
+    cheaper_nearby: { origin: string; price: number; link: string } | null;
+  };
+
+export type Fare = FlightDetails &
+  Ticket & {
+    origin: string;
+    destination: string;
+    depart_date: string;
+    return_date: string;
+    price: number;
+    expected: number | null;
+    z: number | null;
+    state: 'live' | 'stale';
+    last_seen: number;
+    source: string;
+    cabin: string;
+  };
+
+export type RadarFare = Fare & DestinationPlace;
+
+export type Throwaway = RadarFare & { one_way_price: number };
+
+export type Tip = {
+  id: number;
+  source: string;
+  title: string;
+  link: string;
+  published_at: number;
+  matched: string;
+  destinations: string;
+  mistake: number;
+};
+
+export type Collapse = {
+  id: number;
+  at: number;
+  origin: string;
+  destination: string;
+  city?: string;
+  cabin: string;
+  depart_date: string;
+  price: number;
+  usual: number;
+  confirmed_one_way: number | null;
+  confirmed_round_trip: number | null;
+  link: string;
+};
+
+export type CollapseSweep = { hits: Collapse[]; cycle_age_s: number | null };
+
+export type WatchedTrip = FlightDetails &
+  Ticket & {
+    id: number;
+    rule: string;
+    origin: string;
+    destination: string;
+    city?: string;
+    depart_date: string;
+    return_date: string;
+    price: number;
+    cabin: string;
+  };
+
+type HuntCell = {
+  depart_date: string;
+  return_date: string;
+  price: number;
+  origin: string;
+  destination: string;
+  link: string;
+};
+
+export type SplitPart = {
+  price: number;
+  origin: string;
+  destination: string;
+  part_depart: string;
+  part_return: string;
+};
+
+export type SplitPlan = {
+  plan: string;
+  total: number;
+  through_price: number;
+  saving: number;
+  parts: SplitPart[];
+};
+
+export type Hunt = {
+  id: number;
+  name: string;
+  max_price: number;
+  searched: number;
+  cheapest: HuntCell[];
+  splits: SplitPlan[];
+};
+
+export type TripLeg = {
+  origin: string;
+  destination: string;
+  date: string;
+  t_depart: string;
+  flight_numbers: string;
+  link: string;
+  price?: number;
+};
+
+export type CompleteTrip = {
+  kind: string;
+  total: number;
+  typical: number | null;
+  out: TripLeg;
+  back: TripLeg | null;
+  nights: number | null;
+  airlines: string;
+  bag_fees: number;
+  link: string;
+};
+
+export type GroupBest = { group: string; trips: CompleteTrip[] };
+
+export type HiddenCityFare = {
+  id: number;
+  origin: string;
+  hidden_destination: string;
+  ticketed_destination: string;
+  depart_date: string;
+  price: number;
+  direct_price: number;
+  saving: number;
+  airline: string;
+  via: string;
+  city: string;
+  country: string;
+  last_seen: number;
+};
+
+type HiddenCityTrip = HiddenCityFare & {
+  nights: number;
+  return_date: string;
+  total: number;
+  round_trip_price: number;
+  back_price: number;
+  back_origin: string;
+  back_destination: string;
+  back_airline: string;
+};
+
+export type HiddenCityBoard = { trips: HiddenCityTrip[]; one_ways: HiddenCityFare[] };
+
+export type Airport = { iata: string; lat: number; lon: number };
+
+export type GroupRole = 'origin' | 'destination';
+
+export type Group = {
+  id: number;
+  name: string;
+  role: GroupRole;
+  spec: string;
+  weight: number;
+  enabled: boolean;
+  airports: string[];
+  unresolved: string[];
+  places: Airport[];
+};
+
+export type GroupDraft = Pick<Group, 'name' | 'role' | 'spec' | 'weight' | 'enabled'> & {
+  id: null;
+};
+
+type WatchRuleFields = {
+  name: string;
+  origins: string;
+  destinations: string;
+  trip: 'any' | TripKind;
+  depart_from: string;
+  depart_to: string;
+  min_nights: number;
+  max_nights: number;
+  max_price: number;
+  max_stops: number;
+  enabled: boolean;
+};
+
+export type WatchRule = WatchRuleFields & { id: number; matches: number; best: number | null };
+
+export type WatchRuleDraft = WatchRuleFields & { id: null };
+
+export type StoredWatchRule = Omit<WatchRule, 'enabled'> & { enabled: number };
+
+export type SettingValue = string | number | boolean;
+
+export type Settings = Record<string, SettingValue>;
+
+export type Overview = {
+  deals_live: number;
+  deals_candidate: number;
+  mistakes_live: number;
+  fares_live: number;
+  routes: number;
+  skiplags: number;
+  google_today: number;
+  daily_budget: number;
+  jobs_queued: number;
+  scan_enabled: boolean;
+};
+
+type RoutePlace = { city?: string; country?: string };
+
+export type RouteStat = {
+  n: number;
+  min_price: number;
+  expected: number;
+  google_range: [number, number] | null;
+};
+
+export type TripLength = {
+  nights: number;
+  price: number;
+  depart_date: string;
+  return_date: string;
+  well_priced: boolean;
+};
+
+export type HistoryDay = { day: string; kind: TripKind; low: number };
+
+export type TripHistory = { fare: Fare; points: { at: number; price: number }[] };
+
+export type CurvePoint = { lead_days: number; low: number; typical: number; high: number };
+
+export type Timing = {
+  curve: {
+    points: CurvePoint[];
+    best_window: { from_lead_days: number; to_lead_days: number } | null;
+  };
+  signal: { probability: number; verdict: 'buy' | 'hold' | 'wait' };
+};
+
+export type TrackedFlight = FlightDetails & {
+  id: number;
+  depart_date: string;
+  return_date: string;
+  airline: string;
+  first_price: number;
+  first_seen: number;
+  last_price: number;
+  last_seen: number;
+  low_price: number;
+  price_changes: number;
+  link: string;
+};
+
+export type RouteData = {
+  origin: RoutePlace;
+  destination: RoutePlace;
+  distance_km: number | null;
+  stats: Partial<Record<TripKind, RouteStat>>;
+  trip_history: TripHistory | null;
+  round_trips: Fare[];
+  one_ways: Fare[];
+  flights: TrackedFlight[];
+  lengths: TripLength[];
+  history: HistoryDay[];
+  timing: { rt?: Timing; ow?: Timing };
+  sweep: { queued: number };
+};
+
+type ChainStop = { spec: string; min_nights: number; max_nights: number };
+
+export type ChainPlan = { home: string; stops: ChainStop[]; start: string; end: string };
+
+type ChainLeg = FlightDetails & {
+  origin: string;
+  destination: string;
+  date: string;
+  price: number;
+  airline: string;
+  link: string;
+};
+
+type Itinerary = { total: number; order: string[]; legs: ChainLeg[] };
+
+export type ChainSolution = {
+  coverage: { known: number; needed: number };
+  itineraries: Itinerary[];
+  progress: { queued: number };
+};
+
+type ProviderStatus = {
+  provider: string;
+  probes: number;
+  ok: number;
+  avg_ms: number;
+  blocked_for_s: number;
+};
+
+export type Probe = {
+  id: number;
+  at: number;
+  provider: string;
+  purpose: string;
+  label: string;
+  ok: number;
+  quotes: number;
+  elapsed_ms: number;
+  error: string;
+};
+
+export type ScanArm = {
+  id: string;
+  runs: number;
+  hits: number;
+  alpha: number;
+  beta: number;
+  last_run: number;
+};
+
+export type QueuedJobs = { tag: string; queued: number };
+
+export type TimingModel = {
+  trained_at: number;
+  rows: number;
+  mae_model: number;
+  mae_baseline: number;
+};
+
+export type DistancePrior = { kind: string; slope: number; sigma: number; n: number };
+
+export type SourceAudit = {
+  source: string;
+  kind: TripKind;
+  checks: number;
+  rate: number;
+  trusted: boolean;
+  last_at: number;
+};
+
+export type SystemData = {
+  providers: ProviderStatus[];
+  recent: Probe[];
+  arms: ScanArm[];
+  arm_count: number;
+  arms_run: number;
+  jobs: QueuedJobs[];
+  models: TimingModel[];
+  priors: DistancePrior[];
+  travelpayouts_configured: boolean;
+  audit: SourceAudit[];
+};
+
+export type RecallRow = {
+  title: string;
+  link: string;
+  posted_at: number;
+  outcome: string;
+  delay_s: number | null;
+};
+
+export type Recall = { rows: RecallRow[]; summary: Record<string, number> };

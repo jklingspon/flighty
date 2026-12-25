@@ -1,0 +1,118 @@
+"""Quantile gradient boosting for fare timing, trained on flighty's own observations."""
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+import lightgbm as lgb
+import numpy as np
+
+from flighty.app import App
+from flighty.clock import now
+from flighty.db import insert_into, named
+from flighty.db.rows import ModelRun
+from flighty.learn.features import CATEGORICAL_FEATURES, FEATURE_NAMES, training_set
+
+logger = logging.getLogger(__name__)
+QUANTILES = (0.1, 0.5, 0.9)
+MIN_TRAINING_ROWS = 3000
+VALIDATION_SHARE = 0.2
+BOOSTING_ROUNDS = 300
+BOOSTER_PARAMS = {
+    "objective": "quantile",
+    "learning_rate": 0.05,
+    "num_leaves": 31,
+    "min_data_in_leaf": 40,
+    "feature_fraction": 0.9,
+    "num_threads": 4,
+    "verbose": -1,
+}
+STORE_RUN = insert_into(ModelRun.TABLE, ("trained_at", "rows", "mae_model", "mae_baseline", "path"))
+
+
+@dataclass(frozen=True)
+class TrainingReport:
+    rows: int
+    mae_model: float
+    mae_baseline: float
+
+
+@dataclass
+class TimingModel:
+    boosters: dict[float, lgb.Booster]
+
+    def quantiles(self, features: list[list[float]]) -> np.ndarray:
+        """Relative log price at the 10th, 50th and 90th percentile, one row per input."""
+        matrix = np.array(features, dtype=float)
+        columns = [self.boosters[quantile].predict(matrix) for quantile in QUANTILES]
+        return np.sort(np.column_stack(columns), axis=1)
+
+
+def train_and_save(app: App) -> TrainingReport | None:
+    features, targets, _ = training_set(app)
+    if len(targets) < MIN_TRAINING_ROWS:
+        logger.info("timing model needs %d rows, has %d", MIN_TRAINING_ROWS, len(targets))
+        return None
+    split = int(len(targets) * (1 - VALIDATION_SHARE))
+    boosters = _fit(features[:split], targets[:split])
+    validation_error = _median_error(boosters, features[split:], targets[split:])
+    baseline_error = float(np.mean(np.abs(targets[split:])))
+    final = _fit(features, targets)
+    directory = _save(app, final)
+    report = TrainingReport(len(targets), validation_error, baseline_error)
+    app.db.execute(STORE_RUN, named(report) | {"trained_at": now(), "path": directory.name})
+    return report
+
+
+def load_latest(app: App) -> TimingModel | None:
+    """The newest model, withheld while it predicts worse than the route median alone."""
+    run = app.db.select_one(
+        ModelRun, f"SELECT {ModelRun.columns()} FROM model_run ORDER BY id DESC LIMIT 1"
+    )
+    if run is None or run.mae_model >= run.mae_baseline:
+        return None
+    directory = _models_dir(app) / Path(run.path).name
+    if not directory.exists():
+        return None
+    boosters = {
+        quantile: lgb.Booster(model_file=str(directory / _filename(quantile)))
+        for quantile in QUANTILES
+    }
+    return TimingModel(boosters)
+
+
+def _fit(features: np.ndarray, targets: np.ndarray) -> dict[float, lgb.Booster]:
+    dataset = lgb.Dataset(
+        features,
+        label=targets,
+        feature_name=FEATURE_NAMES,
+        categorical_feature=CATEGORICAL_FEATURES,
+        free_raw_data=False,
+    )
+    return {
+        quantile: lgb.train({**BOOSTER_PARAMS, "alpha": quantile}, dataset, BOOSTING_ROUNDS)
+        for quantile in QUANTILES
+    }
+
+
+def _median_error(
+    boosters: dict[float, lgb.Booster], features: np.ndarray, targets: np.ndarray
+) -> float:
+    predicted = boosters[0.5].predict(features)
+    return float(np.mean(np.abs(predicted - targets)))
+
+
+def _save(app: App, boosters: dict[float, lgb.Booster]) -> Path:
+    directory = _models_dir(app) / f"timing-{now()}"
+    directory.mkdir(parents=True, exist_ok=True)
+    for quantile, booster in boosters.items():
+        booster.save_model(str(directory / _filename(quantile)))
+    return directory
+
+
+def _models_dir(app: App) -> Path:
+    return app.env.data_dir / "models"
+
+
+def _filename(quantile: float) -> str:
+    return f"q{int(quantile * 100):02d}.txt"

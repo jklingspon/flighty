@@ -1,0 +1,348 @@
+"""The stored rows that the modules pass to each other, one frozen dataclass per table."""
+
+from dataclasses import dataclass
+from typing import ClassVar
+
+from flighty.db import TableRow
+from flighty.trip import Trip
+
+
+@dataclass(frozen=True)
+class Fare(TableRow):
+    TABLE: ClassVar[str] = "fare"
+
+    origin: str
+    destination: str
+    depart_date: str
+    return_date: str
+    price: float
+    stops: int | None
+    carrier: str | None
+    duration_min: int | None
+    via: str
+    cabin: str
+    t_depart: str
+    flight_numbers: str
+    link: str
+    source: str
+    first_seen: int
+    last_seen: int
+    expected: float | None
+    z: float | None
+    state: str
+
+    @property
+    def trip(self) -> Trip:
+        return Trip(self.origin, self.destination, self.depart_date, self.return_date, self.cabin)
+
+
+@dataclass(frozen=True)
+class Deal(TableRow):
+    TABLE: ClassVar[str] = "deal"
+
+    id: int
+    origin: str
+    destination: str
+    kind: str
+    depart_date: str
+    return_date: str
+    price: float
+    expected: float
+    z: float
+    tier: str
+    state: str
+    carrier: str | None
+    stops: int | None
+    via: str
+    cabin: str
+    source: str
+    created_at: int
+    verified_at: int | None
+    next_verify_at: int
+    verify_interval_s: int
+    misses: int
+    expired_at: int | None
+    expiry_reason: str
+    expired_price: float | None
+    alerted_at: int | None
+    alerted_price: float | None
+    discord_message_id: str | None
+
+    @property
+    def trip(self) -> Trip:
+        return Trip(self.origin, self.destination, self.depart_date, self.return_date, self.cabin)
+
+
+@dataclass(frozen=True)
+class Skiplag(TableRow):
+    TABLE: ClassVar[str] = "skiplag"
+
+    id: int
+    origin: str
+    hidden_destination: str
+    ticketed_destination: str
+    depart_date: str
+    price: float
+    direct_price: float
+    carrier: str | None
+    via: str
+    first_seen: int
+    last_seen: int
+
+
+@dataclass(frozen=True)
+class Flight(TableRow):
+    TABLE: ClassVar[str] = "flight"
+
+    id: int
+    origin: str
+    destination: str
+    depart_date: str
+    return_date: str
+    flight_numbers: str
+    cabin: str
+    t_depart: str
+    link: str
+    carrier: str | None
+    stops: int | None
+    duration_min: int | None
+    via: str
+    first_price: float
+    first_seen: int
+    last_price: float
+    last_seen: int
+    low_price: float
+
+    @property
+    def trip(self) -> Trip:
+        return Trip(self.origin, self.destination, self.depart_date, self.return_date, self.cabin)
+
+
+@dataclass(frozen=True)
+class WayBack(TableRow):
+    TABLE: ClassVar[str] = "way_back"
+
+    away: str
+    back_date: str
+    price: float | None
+    home: str
+    carrier: str | None
+    t_depart: str
+    flight_numbers: str
+    link: str
+    searched_at: int
+
+    @property
+    def trip(self) -> Trip:
+        return Trip(self.away, self.home, self.back_date)
+
+
+@dataclass(frozen=True)
+class StoredRule(TableRow):
+    """A watch rule as the user wrote it, with its places still unresolved."""
+
+    TABLE: ClassVar[str] = "watch_rule"
+
+    id: int
+    name: str
+    origins: str
+    destinations: str
+    trip: str
+    depart_from: str
+    depart_to: str
+    min_nights: int
+    max_nights: int
+    max_price: float
+    max_stops: int
+    enabled: int
+
+
+@dataclass(frozen=True)
+class RuleMatch(TableRow):
+    TABLE: ClassVar[str] = "rule_match"
+
+    id: int
+    rule_id: int
+    origin: str
+    destination: str
+    depart_date: str
+    return_date: str
+    price: float
+    stops: int | None
+    carrier: str | None
+    duration_min: int | None
+    via: str
+    cabin: str
+    t_depart: str
+    flight_numbers: str
+    link: str
+    found_at: int
+    alerted_price: float | None
+
+    @property
+    def trip(self) -> Trip:
+        return Trip(self.origin, self.destination, self.depart_date, self.return_date, self.cabin)
+
+
+@dataclass(frozen=True)
+class HuntCell(TableRow):
+    TABLE: ClassVar[str] = "hunt_cell"
+
+    rule_id: int
+    depart_date: str
+    return_date: str
+    price: float | None
+    origin: str
+    destination: str
+    searched_at: int
+
+    @property
+    def trip(self) -> Trip:
+        return Trip(self.origin, self.destination, self.depart_date, self.return_date)
+
+
+@dataclass(frozen=True)
+class SplitPart(TableRow):
+    TABLE: ClassVar[str] = "split_part"
+
+    rule_id: int
+    depart_date: str
+    return_date: str
+    plan: str
+    part: str
+    price: float | None
+    origin: str
+    destination: str
+    part_depart: str
+    part_return: str
+    searched_at: int
+
+
+@dataclass(frozen=True)
+class SentinelHit(TableRow):
+    TABLE: ClassVar[str] = "sentinel_hit"
+
+    id: int
+    at: int
+    origin: str
+    destination: str
+    cabin: str
+    depart_date: str
+    price: float
+    usual: float
+    reason: str
+    confirmed_one_way: float | None
+    confirmed_round_trip: float | None
+
+    @property
+    def trip(self) -> Trip:
+        return Trip(self.origin, self.destination, self.depart_date, "", self.cabin)
+
+
+@dataclass(frozen=True)
+class StoredTip(TableRow):
+    TABLE: ClassVar[str] = "tip"
+
+    id: int
+    source: str
+    title: str
+    link: str
+    published_at: int
+    price: float | None
+    matched: str
+    destinations: str
+    mistake: int
+    first_seen: int
+
+
+@dataclass(frozen=True)
+class LoggedProbe(TableRow):
+    TABLE: ClassVar[str] = "probe_log"
+
+    id: int
+    at: int
+    provider: str
+    kind: str
+    purpose: str
+    label: str
+    ok: int
+    quotes: int
+    elapsed_ms: int
+    error: str
+
+
+@dataclass(frozen=True)
+class ArmRecord(TableRow):
+    TABLE: ClassVar[str] = "scan_arm"
+
+    id: str
+    alpha: float
+    beta: float
+    runs: int
+    hits: int
+    last_run: int
+
+
+@dataclass(frozen=True)
+class ModelRun(TableRow):
+    TABLE: ClassVar[str] = "model_run"
+
+    id: int
+    trained_at: int
+    rows: int
+    mae_model: float
+    mae_baseline: float
+    path: str
+
+
+@dataclass(frozen=True)
+class FittedPrior(TableRow):
+    TABLE: ClassVar[str] = "distance_prior"
+
+    kind: str
+    intercept: float
+    slope: float
+    sigma: float
+    n: int
+    updated_at: int
+
+
+@dataclass(frozen=True)
+class RouteStat(TableRow):
+    TABLE: ClassVar[str] = "route_stat"
+
+    origin: str
+    destination: str
+    kind: str
+    n: int
+    median_log: float
+    mad_log: float
+    min_price: float
+    updated_at: int
+
+
+@dataclass(frozen=True)
+class RouteInsight(TableRow):
+    TABLE: ClassVar[str] = "route_insight"
+
+    origin: str
+    destination: str
+    kind: str
+    typical_low: float
+    typical_high: float
+    samples: int
+    updated_at: int
+
+
+@dataclass(frozen=True)
+class StoredGroup(TableRow):
+    """A watch group as the user wrote it, with its spec still unresolved."""
+
+    TABLE: ClassVar[str] = "watch_group"
+
+    id: int
+    name: str
+    role: str
+    spec: str
+    weight: float
+    enabled: int

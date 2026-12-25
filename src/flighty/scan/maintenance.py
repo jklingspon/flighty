@@ -1,0 +1,202 @@
+"""Periodic housekeeping: fare ageing, digests, priors, cached feeds, training and pruning."""
+
+import logging
+import time
+from collections.abc import Callable
+
+from flighty.alerts import rules
+from flighty.analysis import audit
+from flighty.analysis.baseline import refit_distance_priors
+from flighty.analysis.group_best import group_bests
+from flighty.app import App
+from flighty.clock import SECONDS_PER_DAY, SECONDS_PER_HOUR, SECONDS_PER_MINUTE, now, today
+from flighty.geo.groups import enabled_airports
+from flighty.learn.model import train_and_save
+from flighty.providers import ProviderError
+from flighty.providers.google import MAX_AIRPORTS_PER_SIDE
+from flighty.scan import flight_log, hidden_trips, hunts, jobs, sentinel, split, way_back
+from flighty.scan.ingest import ingest_quotes
+from flighty.tips.reader import pull_tips
+
+logger = logging.getLogger(__name__)
+PROBE_LOG_RETENTION_DAYS = 14
+JOB_RETENTION_DAYS = 3
+OBSERVATION_RETENTION_DAYS = 400
+FARE_AGEING_INTERVAL_S = 600
+TIPS_INTERVAL_S = 120
+WATCHDOG_INTERVAL_S = 60
+HUNT_INTERVAL_S = 120
+HIDDEN_TRIP_INTERVAL_S = 900
+WAY_BACK_INTERVAL_S = 10 * SECONDS_PER_MINUTE
+TRAVELPAYOUTS_INTERVAL_S = 6 * SECONDS_PER_HOUR
+
+
+class Maintenance:
+    def __init__(self, app: App) -> None:
+        self._app = app
+        self._last_run: dict[str, float] = {}
+        self._started_at = now()
+        self._silence_reported = False
+
+    def step(self) -> bool:
+        """Runs every task that is due. Always idle afterwards, so the lane sleeps between steps."""
+        for name, interval_s, task in self._schedule():
+            if time.time() - self._last_run.get(name, 0.0) >= interval_s:
+                self._last_run[name] = time.time()
+                self._run(name, task)
+        return False
+
+    def _schedule(self) -> list[tuple[str, float, Callable[[], object]]]:
+        digest_s = self._app.settings.get("alert.digest_interval_min") * SECONDS_PER_MINUTE
+        return [
+            ("age", FARE_AGEING_INTERVAL_S, self.age_fares),
+            ("digest", digest_s, self._app.alerter.flush_digest),
+            ("priors", SECONDS_PER_HOUR, self.refit_priors),
+            ("tips", TIPS_INTERVAL_S, self.pull_tips),
+            ("watchdog", WATCHDOG_INTERVAL_S, self.check_silence),
+            ("hunts", HUNT_INTERVAL_S, self.advance_hunts),
+            ("hidden", HIDDEN_TRIP_INTERVAL_S, self.price_hidden_trips),
+            ("ways back", WAY_BACK_INTERVAL_S, self.price_ways_back),
+            ("audit", SECONDS_PER_HOUR, self.queue_audit),
+            ("travelpayouts", TRAVELPAYOUTS_INTERVAL_S, self.pull_travelpayouts),
+            ("train", SECONDS_PER_DAY, self.train_model),
+            ("prune", SECONDS_PER_DAY, self.prune_logs),
+            ("prune history", SECONDS_PER_DAY, self.prune_price_history),
+        ]
+
+    def age_fares(self) -> None:
+        app = self._app
+        stale_before = now() - app.settings.get("fare.stale_after_h") * SECONDS_PER_HOUR
+        expire_before = now() - app.settings.get("fare.expire_after_h") * SECONDS_PER_HOUR
+        current_day = today().isoformat()
+        with app.db.transaction():
+            app.db.execute(
+                "UPDATE fare SET state = 'expired' WHERE state != 'expired' "
+                "AND (last_seen < ? OR depart_date < ?)",
+                (expire_before, current_day),
+            )
+            app.db.execute(
+                "UPDATE fare SET state = 'stale' WHERE state = 'live' AND last_seen < ?",
+                (stale_before,),
+            )
+            app.db.execute(
+                "DELETE FROM skiplag WHERE depart_date < ? OR last_seen < ?",
+                (current_day, expire_before),
+            )
+            rules.forget_departed(app.db)
+            departed_deals = app.deals.expire_departed()
+        for deal_id in departed_deals:
+            app.alerter.mark_expired(deal_id)
+
+    def check_silence(self) -> None:
+        """Reports once when Google stops answering, and resets when it answers again."""
+        app = self._app
+        limit_min = app.settings.get("alert.silence_after_min")
+        last_success = app.db.scalar(
+            "SELECT MAX(at) FROM probe_log WHERE ok = 1 AND provider LIKE 'google%'"
+        )
+        silent_min = (now() - (last_success or self._started_at)) // SECONDS_PER_MINUTE
+        is_silent = app.settings.get("scan.enabled") and silent_min >= limit_min
+        if is_silent and not self._silence_reported:
+            app.alerter.announce_silence(silent_min)
+        self._silence_reported = bool(is_silent)
+
+    def price_hidden_trips(self) -> None:
+        app = self._app
+        hidden_trips.forget_stale(app.db)
+        hidden_trips.advance(app.db, tuple(self._origins()), app.settings.get("trip.max_stops"))
+
+    def price_ways_back(self) -> None:
+        app = self._app
+        way_back.forget_stale(app.db)
+        flight_log.forget_departed(app.db)
+        bests = group_bests(app.db, app.index)
+        one_ways = [best.one_way.trip for best in bests if best.one_way]
+        way_back.advance(
+            app.db, one_ways, tuple(self._origins()), app.settings.get("trip.max_stops")
+        )
+
+    def advance_hunts(self) -> None:
+        app = self._app
+        hunts.forget_stale(app.db)
+        split.forget_stale(app.db)
+        for rule in rules.load_rules(app.db, app.index):
+            hunts.advance(app.db, rule, app.settings)
+            split.advance(app.db, app.index, rule, app.settings)
+
+    def queue_audit(self) -> None:
+        db = self._app.db
+        if jobs.queued_audits(db):
+            return
+        max_stops = self._app.settings.get("trip.max_stops")
+        with db.transaction():
+            for fare in audit.fares_to_audit(db):
+                jobs.enqueue_audit(db, fare, max_stops)
+
+    def pull_tips(self) -> None:
+        app = self._app
+        for tip in pull_tips(app):
+            if tip.worth_an_alert:
+                app.alerter.announce_tip(tip)
+            if tip.destinations:
+                jobs.enqueue_tip_check(
+                    app.db,
+                    tip.id,
+                    self._origins(),
+                    tip.destinations,
+                    app.settings.get("trip.max_stops"),
+                )
+            app.events.publish("tip", {"title": tip.title})
+
+    def refit_priors(self) -> None:
+        if refit_distance_priors(self._app.db, self._app.index):
+            self._app.scorer.reload_priors()
+
+    def pull_travelpayouts(self) -> None:
+        app = self._app
+        if not app.travelpayouts.configured:
+            return
+        for origin in enabled_airports(app.db, app.index, "origin"):
+            self._pull_origin(origin)
+
+    def train_model(self) -> None:
+        train_and_save(self._app)
+
+    def prune_logs(self) -> None:
+        db = self._app.db
+        with db.transaction():
+            db.execute(
+                "DELETE FROM probe_log WHERE at < ?",
+                (now() - PROBE_LOG_RETENTION_DAYS * SECONDS_PER_DAY,),
+            )
+            db.execute(
+                "DELETE FROM job WHERE state != 'queued' AND created_at < ?",
+                (now() - JOB_RETENTION_DAYS * SECONDS_PER_DAY,),
+            )
+
+    def prune_price_history(self) -> None:
+        """Drops observations the timing model has outgrown and sentinel prices out of use."""
+        db = self._app.db
+        oldest_kept = now() - OBSERVATION_RETENTION_DAYS * SECONDS_PER_DAY
+        with db.transaction():
+            db.execute("DELETE FROM observation WHERE seen_at < ?", (oldest_kept,))
+            sentinel.forget_prices_out_of_use(db)
+
+    def _origins(self) -> list[str]:
+        origins = enabled_airports(self._app.db, self._app.index, "origin")
+        return origins[:MAX_AIRPORTS_PER_SIDE]
+
+    def _pull_origin(self, origin: str) -> None:
+        for one_way in (True, False):
+            try:
+                quotes = self._app.travelpayouts.latest(origin, one_way)
+            except ProviderError as error:
+                logger.warning("travelpayouts %s failed: %s", origin, error)
+                return
+            ingest_quotes(self._app, quotes)
+
+    def _run(self, name: str, task: Callable[[], object]) -> None:
+        try:
+            task()
+        except Exception:
+            logger.exception("maintenance task %s failed", name)

@@ -1,0 +1,273 @@
+:root {
+  color-scheme: dark;
+  --page: #12110f;
+  --raised: #1c1b17;
+  --rule: #34322b;
+  --rule-strong: #5d5a4e;
+  --ink: #ddd8c8;
+  --dim: #979280;
+  --faint: #625e52;
+  --accent: #e8b04a;
+  --notice: #cf7f52;
+  --ok: #8fbf7a;
+  --bad: #f0566b;
+  --series-rt: #12a5c2;
+  --series-ow: #d28e05;
+  --series-trip: #8f8cf0;
+  --heat-0: #12303a;
+  --heat-1: #0e4a5c;
+  --heat-2: #127890;
+  --heat-3: #19a9c4;
+  --heat-4: #7fe9f7;
+  --below-strong: #4aa3ff;
+  --below: #2c66a8;
+  --neutral: #55585b;
+  --above: #a3473f;
+  --above-strong: #eb6263;
+  --land: #24231e;
+  --land-edge: #3d3b33;
+  --mono: 'Iosevka', ui-monospace, Menlo, Consolas, monospace;
+  --gap: 1.4rem;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+}
+
+html {
+  font-size: clamp(13px, 0.42vw + 7.6px, 18px);
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--mono);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--page);
+}
+
+a {
+  color: inherit;
+  text-decoration: underline dotted var(--rule-strong);
+  text-underline-offset: 0.22em;
+}
+
+a:hover {
+  color: var(--accent);
+  text-decoration: underline solid currentColor;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+}
+
+input,
+select {
+  border-bottom: 1px solid var(--rule-strong);
+  padding: 0.1rem 0.5ch;
+}
+
+input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+
+select option {
+  background: var(--raised);
+}
+
+input:focus,
+select:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+  background: var(--raised);
+}
+
+button {
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 0;
+  color: var(--dim);
+}
+
+button::before {
+  content: '[';
+  color: var(--faint);
+  padding-right: 0.5ch;
+}
+
+button::after {
+  content: ']';
+  color: var(--faint);
+  padding-left: 0.5ch;
+}
+
+button:hover,
+button:focus-visible {
+  color: var(--accent);
+  outline: none;
+}
+
+button.active {
+  color: var(--page);
+  background: var(--accent);
+}
+
+button.active::before,
+button.active::after {
+  color: var(--page);
+}
+
+button.warn {
+  color: var(--notice);
+}
+
+button.link {
+  color: inherit;
+  text-decoration: underline dotted var(--rule-strong);
+  text-underline-offset: 0.22em;
+}
+
+button.link::before,
+button.link::after {
+  content: none;
+}
+
+button.link:hover {
+  color: var(--accent);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th {
+  text-align: left;
+  font-weight: 400;
+  color: var(--dim);
+  padding: 0.15rem 1ch 0.25rem;
+  border-bottom: 1px solid var(--rule-strong);
+  position: sticky;
+  top: 0;
+  background: var(--page);
+  white-space: nowrap;
+}
+
+td {
+  padding: 0.15rem 1ch;
+  border-bottom: 1px dotted var(--rule);
+  white-space: nowrap;
+}
+
+th:first-child,
+td:first-child {
+  padding-left: 0;
+}
+
+tbody tr:hover {
+  background: var(--raised);
+}
+
+tbody tr:hover td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+tr.clickable {
+  cursor: pointer;
+}
+
+.num {
+  text-align: right;
+}
+
+.dim {
+  color: var(--dim);
+}
+
+.accent {
+  color: var(--accent);
+}
+
+.notice {
+  color: var(--notice);
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.ok {
+  color: var(--ok);
+}
+
+.tag {
+  display: inline-block;
+  padding: 0 0.6ch;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.tag.bad {
+  background: var(--bad);
+  color: var(--page);
+  font-weight: 700;
+}
+
+.divider {
+  align-self: stretch;
+  border-left: 1px solid var(--rule);
+  margin: 0 0.5ch;
+}
+
+.row {
+  display: flex;
+  gap: 0.2rem 1.5ch;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.stats {
+  gap: 0.1rem 4ch;
+  align-items: baseline;
+  padding: 0 0 0.6rem;
+}
+
+.grid {
+  display: grid;
+  gap: var(--gap);
+}
+
+.scroll {
+  overflow: auto;
+}
+
+.chart-text {
+  fill: var(--dim);
+  font-size: 10px;
+  font-family: var(--mono);
+}
+
+.tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--raised);
+  border: 1px solid var(--rule-strong);
+  padding: 0.2rem 1ch;
+  white-space: nowrap;
+  z-index: 5;
+}

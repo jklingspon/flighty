@@ -1,0 +1,86 @@
+<script lang="ts">
+  import HeaderRow from '../../components/HeaderRow.svelte';
+  import Panel from '../../components/Panel.svelte';
+  import type { ChainPlan } from '../../lib/types';
+
+  const COLUMNS = ['stop (codes, city or country)', 'min nights', 'max nights', ''];
+  const NEW_STOP = { spec: '', min_nights: 2, max_nights: 5 };
+
+  let {
+    plan = $bindable(),
+    message,
+    onsolve,
+    onscan,
+  }: { plan: ChainPlan; message: string; onsolve: () => void; onscan: () => void } = $props();
+
+  function addStop(): void {
+    plan.stops = [...plan.stops, { ...NEW_STOP }];
+  }
+
+  function removeStop(removed: number): void {
+    plan.stops = plan.stops.filter((_, position) => position !== removed);
+  }
+</script>
+
+<Panel title="chain builder" note="one-way flights through every stop and back home">
+  <div class="form">
+    <label>home <input bind:value={plan.home} size="24" /></label>
+    <label>earliest departure <input type="date" bind:value={plan.start} /></label>
+    <label>latest return <input type="date" bind:value={plan.end} /></label>
+    <table>
+      <thead><HeaderRow labels={COLUMNS} /></thead>
+      <tbody>
+        {#each plan.stops as stop, position (position)}
+          <tr>
+            <td><input bind:value={stop.spec} size="26" aria-label="stop" /></td>
+            <td>
+              <input
+                type="number"
+                min="0"
+                bind:value={stop.min_nights}
+                class="narrow"
+                aria-label="fewest nights"
+              />
+            </td>
+            <td>
+              <input
+                type="number"
+                min="0"
+                bind:value={stop.max_nights}
+                class="narrow"
+                aria-label="most nights"
+              />
+            </td>
+            <td><button class="warn" onclick={() => removeStop(position)}>remove</button></td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+    <div class="row">
+      <button onclick={addStop}>add stop</button>
+      <button class="active" onclick={onsolve}>solve</button>
+      <button class="warn" onclick={onscan}>scan missing legs</button>
+      <span class="notice" role="status">{message}</span>
+    </div>
+    <p class="dim">
+      The solver uses one-way fares already stored. Scan missing legs queues a search for every leg
+      and day in the window that has no fare yet, and the result improves as they arrive. Any
+      visiting order is considered and up to 9 stops are solved exactly.
+    </p>
+  </div>
+</Panel>
+
+<style>
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+  label {
+    color: var(--dim);
+    font-size: 0.82rem;
+  }
+  .narrow {
+    width: 5rem;
+  }
+</style>

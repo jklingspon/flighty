@@ -1,0 +1,29 @@
+"""Rows written into the test database and read back from it."""
+
+import json
+from typing import Any
+
+from factories import stored_fare
+from flighty.app import App
+from flighty.db import insert_into, named
+from flighty.db.rows import Fare
+from flighty.providers import SearchRequest
+from flighty.scan import jobs
+
+STORE_FARE = insert_into(Fare.TABLE, Fare.column_names())
+
+
+def store_fare(app: App, **fields: Any) -> Fare:
+    fare = stored_fare(**fields)
+    app.db.execute(STORE_FARE, named(fare))
+    return fare
+
+
+def store_row(app: App, table: str, **columns: Any) -> int:
+    cursor = app.db.execute(insert_into(table, tuple(columns)), columns)
+    return cursor.lastrowid
+
+
+def queued_searches(app: App) -> list[SearchRequest]:
+    rows = app.db.query("SELECT payload FROM job WHERE state = 'queued' ORDER BY id")
+    return [jobs.search_request_from(json.loads(row["payload"])) for row in rows]
