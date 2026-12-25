@@ -52,7 +52,7 @@ class GroupFields(BaseModel):
     name: Filled
     role: Literal["origin", "destination"]
     spec: Filled
-    weight: float = 1.0
+    weight: float = Field(1.0, gt=0)
     enabled: bool = True
 
     def columns(self) -> dict[str, ColumnValue]:
