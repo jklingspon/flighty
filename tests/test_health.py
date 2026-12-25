@@ -9,6 +9,7 @@ from api_client import QuietScanner, api_client
 from flighty import healthcheck
 from flighty.scan.scanner import LANE_STALLED_AFTER_S
 
+HOST = "192.0.2.7"
 PORT = 8799
 VALIDATED_ROUTES = ("/api/deals", "/api/route", "/api/fare/check", "/api/rules/{rule_id}")
 UNVALIDATED_ROUTES = ("/api/overview", "/api/health", "/api/system")
@@ -93,8 +94,8 @@ def test_the_docker_check_passes_while_the_server_reports_health(monkeypatch):
         return Answer()
 
     monkeypatch.setattr(urllib.request, "urlopen", healthy)
-    assert healthcheck.is_healthy(PORT)
-    assert asked == [f"http://127.0.0.1:{PORT}/api/health"]
+    assert healthcheck.is_healthy(HOST, PORT)
+    assert asked == [f"http://{HOST}:{PORT}/api/health"]
 
 
 @pytest.mark.parametrize("failure", [urllib.error.URLError("refused"), TimeoutError()])
@@ -103,7 +104,7 @@ def test_the_docker_check_fails_when_the_server_is_stalled_or_silent(monkeypatch
         raise failure
 
     monkeypatch.setattr(urllib.request, "urlopen", unreachable)
-    assert not healthcheck.is_healthy(PORT)
+    assert not healthcheck.is_healthy(HOST, PORT)
 
 
 @pytest.mark.parametrize(("is_healthy", "exit_code"), [(True, 0), (False, 1)])
@@ -112,15 +113,23 @@ def test_the_docker_check_exits_with_the_health_of_the_configured_port(
 ):
     checked = []
 
-    def checked_health(port: int) -> bool:
-        checked.append(port)
+    def checked_health(host: str, port: int) -> bool:
+        checked.append((host, port))
         return is_healthy
 
+    monkeypatch.setenv("FLIGHTY_HOST", HOST)
     monkeypatch.setenv("FLIGHTY_PORT", str(PORT))
     monkeypatch.setattr(healthcheck, "is_healthy", checked_health)
     with pytest.raises(SystemExit) as stopped:
         healthcheck.main()
-    assert (stopped.value.code, checked) == (exit_code, [PORT])
+    assert (stopped.value.code, checked) == (exit_code, [(HOST, PORT)])
+
+
+@pytest.mark.parametrize(
+    ("bound", "asked"), [("0.0.0.0", "127.0.0.1"), (HOST, HOST), ("127.0.0.1", "127.0.0.1")]
+)
+def test_a_server_bound_to_every_address_is_asked_on_loopback(bound, asked):
+    assert healthcheck.reachable_host(bound) == asked
 
 
 def test_run_as_a_module_the_docker_check_exits_non_zero_when_nothing_answers(monkeypatch):
