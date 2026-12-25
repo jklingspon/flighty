@@ -2,7 +2,14 @@ from factories import stored_fare
 from flighty.db import insert_into, named
 from flighty.db.rows import Fare
 from flighty.providers.google import MAX_AIRPORTS_PER_SIDE
-from flighty.tips.interests import Interests, is_gone, load_interests, match_origin, origin_keywords
+from flighty.tips.interests import (
+    EN_DASH,
+    Interests,
+    is_gone,
+    load_interests,
+    match_origin,
+    origin_keywords,
+)
 
 STORE_FARE = insert_into(Fare.TABLE, Fare.column_names())
 ADD_GROUP = "INSERT INTO watch_group(name, role, spec, enabled) VALUES (?, ?, ?, ?)"
@@ -39,6 +46,19 @@ def test_a_title_is_matched_to_the_origin_and_the_wanted_city_it_names(app):
     title = "Mistake fare: San Diego to Tokyo for $199"
     assert interests.origin_in(title) == "San Diego"
     assert interests.destinations_in(title) == ("NRT",)
+
+
+def test_only_the_far_end_of_a_dashed_route_is_a_destination():
+    interests = Interests(["Los Angeles"], {"New York": ("JFK",), "Tokyo": ("NRT",)})
+    assert interests.destinations_in(f"Delta: New York {EN_DASH} Phoenix. $97") == ()
+    assert interests.destinations_in(f"ANA: Los Angeles {EN_DASH} Tokyo, Japan. $640") == ("NRT",)
+
+
+def test_a_two_way_fare_that_ends_at_home_is_a_deal_to_where_it_starts():
+    interests = Interests(["Los Angeles"], {"New York": ("JFK",), "Tokyo": ("NRT",)})
+    two_way = f"Delta: New York {EN_DASH} {{city}} (and vice versa). $177. Roundtrip"
+    assert interests.destinations_in(two_way.format(city="Los Angeles")) == ("JFK",)
+    assert interests.destinations_in(two_way.format(city="Phoenix")) == ()
 
 
 def test_a_country_names_its_airports_with_the_most_fares_first(app):

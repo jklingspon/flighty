@@ -13,7 +13,9 @@ MISTAKE_PATTERN = re.compile(
     r"\b(?:mistake|error|glitch)\s*(?:fare|price)|mispric|fat.finger", re.IGNORECASE
 )
 GONE_PATTERN = re.compile(r"\b(?:deal gone|expired|no longer available)\b", re.IGNORECASE)
-ROUTE_SEPARATOR = " to "
+EN_DASH, EM_DASH = "\N{EN DASH}", "\N{EM DASH}"
+ROUTE_SEPARATORS = (" to ", f" {EN_DASH} ", f" {EM_DASH} ", " - ")
+BOTH_WAYS_PATTERN = re.compile(r"\bvice versa\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -25,18 +27,32 @@ class Interests:
         return match_origin(title, self.origin_keywords)
 
     def destinations_in(self, title: str) -> tuple[str, ...]:
-        """Airports of interest named after the title's "to", by city or country."""
-        arrival_text = title.split(ROUTE_SEPARATOR, 1)[-1]
+        """Airports of interest that the title names as the far end, by city or country."""
         found: list[str] = []
-        for place in self._place_pattern.findall(arrival_text):
+        for place in self._place_pattern.findall(self._far_end(title)):
             found += [code for code in self.destination_airports[place] if code not in found]
         return tuple(found[:MAX_AIRPORTS_PER_SIDE])
+
+    def _far_end(self, title: str) -> str:
+        """The arrival side, or the departure side of a two-way fare that arrives at an origin."""
+        departure, arrival = split_route(title)
+        arrives_home = BOTH_WAYS_PATTERN.search(title) and self.origin_in(arrival)
+        return departure if arrives_home else arrival
 
     @property
     def _place_pattern(self) -> re.Pattern:
         longest_first = sorted(self.destination_airports, key=len, reverse=True)
         names = "|".join(re.escape(place) for place in longest_first)
         return re.compile(rf"\b(?:{names})\b") if names else re.compile(r"(?!)")
+
+
+def split_route(title: str) -> tuple[str, str]:
+    """The text before and after the route separator. Without one, all of it is the arrival."""
+    for separator in ROUTE_SEPARATORS:
+        departure, found, arrival = title.partition(separator)
+        if found:
+            return departure, arrival
+    return "", title
 
 
 def load_interests(app: App) -> Interests:
