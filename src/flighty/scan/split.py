@@ -121,6 +121,8 @@ def record(db: Database, search: FinishedSearch) -> None:
         destination=best.destination if best else "",
         part_depart=best.depart_date if best else "",
         part_return=best.return_date if best else "",
+        t_depart=best.t_depart if best else "",
+        flight_numbers=best.flight_numbers if best else "",
         searched_at=now(),
     )
     db.execute(STORE_PART, named(part))

@@ -313,6 +313,8 @@ CREATE TABLE IF NOT EXISTS split_part (
     price REAL,
     origin TEXT NOT NULL DEFAULT '',
     destination TEXT NOT NULL DEFAULT '',
+    t_depart TEXT NOT NULL DEFAULT '',
+    flight_numbers TEXT NOT NULL DEFAULT '',
     part_depart TEXT NOT NULL DEFAULT '',
     part_return TEXT NOT NULL DEFAULT '',
     searched_at INTEGER NOT NULL,
@@ -328,6 +330,8 @@ CREATE TABLE IF NOT EXISTS hidden_trip (
     back_carrier TEXT,
     round_trip_price REAL,
     searched_at INTEGER NOT NULL,
+    t_depart TEXT NOT NULL DEFAULT '',
+    flight_numbers TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (skiplag_id, nights)
 );
 
@@ -339,6 +343,8 @@ CREATE TABLE IF NOT EXISTS flight (
     return_date TEXT NOT NULL DEFAULT '',
     flight_numbers TEXT NOT NULL,
     cabin TEXT NOT NULL DEFAULT 'economy',
+    back_t_depart TEXT NOT NULL DEFAULT '',
+    back_flight_numbers TEXT NOT NULL DEFAULT '',
     t_depart TEXT NOT NULL DEFAULT '',
     link TEXT NOT NULL DEFAULT '',
     carrier TEXT,

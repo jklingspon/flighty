@@ -157,6 +157,8 @@ class HuntCell(Ticket, DestinationPlace):
     destination: str
     searched_at: int
 
+    t_depart: str
+    flight_numbers: str
 
 class Hunt(BaseModel):
     id: int
@@ -232,6 +234,8 @@ class HiddenCityTrip(HiddenCityFare):
     back_airline: str
 
 
+    back_t_depart: str
+    back_flight_numbers: str
 class HiddenCityBoard(BaseModel):
     trips: list[HiddenCityTrip]
     one_ways: list[HiddenCityFare]

@@ -3,6 +3,8 @@ from flighty.providers import Quote, SearchRequest
 from flighty.scan import jobs, split
 
 CELL = ("2099-03-08", "2099-03-18")
+T_DEPART = "2099-03-08T15:40"
+FLIGHT_NUMBERS = "AF65"
 PARIS = WatchRule(
     id=1,
     name="Paris",
@@ -54,6 +56,8 @@ def run_queued_searches(app, price: float) -> list[SearchRequest]:
             600,
             "",
             "google",
+            t_depart=T_DEPART,
+            flight_numbers=FLIGHT_NUMBERS,
         )
         split.record(app.db, jobs.FinishedSearch(job.tag, request, [quote]))
         jobs.finish_job(app.db, job.id, ok=True)
@@ -69,6 +73,24 @@ def test_two_one_ways_are_priced_in_both_directions(app):
     assert (back.origins, back.destinations, back.depart_date) == (("CDG",), ("LAX",), CELL[1])
     (plan,) = split.savings_by_rule(app.db)[PARIS.id]
     assert (plan.plan, plan.total, plan.saving) == (split.ONE_WAYS, 600.0, 400.0)
+
+
+def test_each_part_keeps_the_departure_and_the_flights_of_its_cheapest_quote(app):
+    store_through_fare(app, PARIS, 1000.0)
+    split.advance(app.db, app.index, PARIS, app.settings)
+    run_queued_searches(app, 300.0)
+    (plan,) = split.savings_by_rule(app.db)[PARIS.id]
+    flown = {(part.t_depart, part.flight_numbers) for part in plan.parts}
+    assert flown == {(T_DEPART, FLIGHT_NUMBERS)}
+
+
+def test_a_part_without_quotes_has_no_departure_or_flights(app):
+    store_through_fare(app, PARIS, 1000.0)
+    split.advance(app.db, app.index, PARIS, app.settings)
+    job = jobs.next_search_job(app.db)
+    split.record(app.db, jobs.FinishedSearch(job.tag, job.request, []))
+    stored = app.db.one("SELECT price, t_depart, flight_numbers FROM split_part")
+    assert tuple(stored) == (None, "", "")
 
 
 def test_small_saving_is_not_shown(app):

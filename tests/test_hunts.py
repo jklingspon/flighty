@@ -2,6 +2,8 @@ from flighty.alerts.rules import WatchRule
 from flighty.providers import Quote, SearchRequest
 from flighty.scan import hunts, jobs
 
+T_DEPART = "2099-03-08T11:35"
+FLIGHT_NUMBERS = "NH105"
 TOKYO = WatchRule(
     id=1,
     name="Tokyo",
@@ -33,6 +35,8 @@ def run_queued_searches(app, price_of) -> list[SearchRequest]:
             700,
             "",
             "google",
+            t_depart=T_DEPART,
+            flight_numbers=FLIGHT_NUMBERS,
         )
         hunts.record(app.db, jobs.FinishedSearch(job.tag, request, [quote]))
         jobs.finish_job(app.db, job.id, ok=True)
@@ -54,6 +58,23 @@ def test_first_round_covers_the_coarse_grid_with_both_origins(app):
         "2099-03-15",
     }
     assert all(request.origins == ("LAX", "SAN") for request in requests)
+
+
+def test_a_date_pair_keeps_the_departure_and_the_flights_of_its_cheapest_quote(app):
+    app.settings.update({"trip.horizon_days": 40000})
+    hunts.advance(app.db, TOKYO, app.settings)
+    run_queued_searches(app, cheap_on_march_eighth)
+    flown = app.db.query("SELECT DISTINCT t_depart, flight_numbers FROM hunt_cell")
+    assert [tuple(cell) for cell in flown] == [(T_DEPART, FLIGHT_NUMBERS)]
+
+
+def test_a_date_pair_without_quotes_has_no_departure_or_flights(app):
+    app.settings.update({"trip.horizon_days": 40000})
+    hunts.advance(app.db, TOKYO, app.settings)
+    job = jobs.next_search_job(app.db)
+    hunts.record(app.db, jobs.FinishedSearch(job.tag, job.request, []))
+    stored = app.db.one("SELECT price, t_depart, flight_numbers FROM hunt_cell")
+    assert tuple(stored) == (None, "", "")
 
 
 def test_later_rounds_search_near_the_cheapest_dates_within_the_rule(app):

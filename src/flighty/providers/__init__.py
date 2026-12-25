@@ -9,6 +9,7 @@ from flighty.trip import ECONOMY, Trip, kind_of
 LIVE_SOURCE = "google"
 JsonObject = dict[str, Any]
 MINUTES_PER_HOUR = 60
+EXPLORE_LABEL_ENDING = 2
 
 
 class ProviderError(Exception):
@@ -110,6 +111,31 @@ class SearchRequest:
     def label(self) -> str:
         dates = f"{self.depart_date}/{self.return_date}" if self.return_date else self.depart_date
         return f"{'+'.join(self.origins)}>{'+'.join(self.destinations)} {dates}"
+
+
+@dataclass(frozen=True)
+class ProbedShape:
+    """What a probe's label says was asked. An Explore label names a region as its target."""
+
+    origins: tuple[str, ...]
+    targets: tuple[str, ...]
+    depart_date: str
+    return_date: str
+    cabin: str
+
+    @property
+    def route(self) -> str:
+        return f"{'+'.join(self.origins)}>{'+'.join(self.targets)}"
+
+
+def probed_shape(label: str) -> ProbedShape:
+    """Reads back a label that an ExploreRequest or a SearchRequest wrote."""
+    route, dates, *kind_and_cabin = label.split(" ")
+    origins, targets = (tuple(side.split("+")) for side in route.split(">"))
+    depart_date, _, return_date = dates.partition("/")
+    names_cabin = len(kind_and_cabin) == EXPLORE_LABEL_ENDING
+    cabin = kind_and_cabin[-1] if names_cabin else ECONOMY
+    return ProbedShape(origins, targets, depart_date, return_date, cabin)
 
 
 def cheapest(quotes: list[Quote]) -> Quote | None:

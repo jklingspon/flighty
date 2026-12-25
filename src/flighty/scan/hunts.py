@@ -64,6 +64,8 @@ def record(db: Database, search: FinishedSearch) -> None:
         price=best.price if best else None,
         origin=best.origin if best else "",
         destination=best.destination if best else "",
+        t_depart=best.t_depart if best else "",
+        flight_numbers=best.flight_numbers if best else "",
         searched_at=now(),
     )
     db.execute(STORE_CELL, named(cell))

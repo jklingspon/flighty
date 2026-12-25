@@ -24,7 +24,8 @@ BACK = "back"
 ROUND_TRIP = "round_trip"
 WORTHWHILE_TRIPS = (
     f"SELECT {Skiplag.columns('skiplag')}, hidden_trip.nights, back_price, back_origin, "
-    "back_destination, back_carrier, round_trip_price, price + back_price AS total, "
+    "back_destination, back_carrier, back_t_depart, back_flight_numbers, round_trip_price, "
+    "price + back_price AS total, "
     "round_trip_price - price - back_price AS saving "
     "FROM hidden_trip JOIN skiplag ON skiplag.id = hidden_trip.skiplag_id "
     "WHERE back_price IS NOT NULL AND round_trip_price IS NOT NULL AND depart_date >= ? "
@@ -33,7 +34,8 @@ WORTHWHILE_TRIPS = (
 )
 STORE_WAY_BACK = (
     "UPDATE hidden_trip SET back_price = :price, back_origin = :origin, "
-    "back_destination = :destination, back_carrier = :carrier "
+    "back_destination = :destination, back_carrier = :carrier, back_t_depart = :t_depart, "
+    "back_flight_numbers = :flight_numbers "
     "WHERE skiplag_id = :skiplag_id AND nights = :nights"
 )
 
@@ -47,6 +49,8 @@ class HiddenCityTrip(Skiplag):
     back_origin: str
     back_destination: str
     back_carrier: str | None
+    back_t_depart: str
+    back_flight_numbers: str
     round_trip_price: float
     total: float
     saving: float
@@ -110,6 +114,8 @@ def _store_way_back(db: Database, trip: tuple[int, int], quote: Quote) -> None:
         "origin": quote.origin,
         "destination": quote.destination,
         "carrier": quote.carrier,
+        "t_depart": quote.t_depart,
+        "flight_numbers": quote.flight_numbers,
     }
     db.execute(STORE_WAY_BACK, way_back)
 

@@ -1,10 +1,12 @@
 from flighty.providers import (
     ExploreRequest,
+    ProbedShape,
     Quote,
     SearchRequest,
     cheapest,
     cheapest_only,
     describe_layovers,
+    probed_shape,
 )
 from flighty.trip import Trip
 
@@ -43,6 +45,16 @@ def test_a_search_label_joins_the_airports_and_the_dates():
 def test_an_explore_label_names_the_region_and_the_cabin():
     request = ExploreRequest("SAN", "AS", "2099-03-01", cabin="business")
     assert request.label == "SAN>AS 2099-03-01 ow business"
+
+
+def test_a_label_is_read_back_as_the_shape_of_its_request():
+    explore = ExploreRequest("SAN", "AS", "2099-03-01", cabin="business")
+    search = SearchRequest(("SAN", "LAX"), ("NRT",), "2099-03-01", "2099-03-08")
+    swept = ProbedShape(("SAN",), ("AS",), "2099-03-01", "", "business")
+    searched = ProbedShape(("SAN", "LAX"), ("NRT",), "2099-03-01", "2099-03-08", "economy")
+    assert probed_shape(explore.label) == swept
+    assert probed_shape(search.label) == searched
+    assert (swept.route, searched.route) == ("SAN>AS", "SAN+LAX>NRT")
 
 
 def test_layovers_are_described_with_their_waiting_time():

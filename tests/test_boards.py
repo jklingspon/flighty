@@ -140,14 +140,18 @@ def test_collapses_of_the_last_week_are_listed_newest_first(app, client):
     assert tokyo["link"] == search_link(Trip("LAX", "NRT", "2099-03-01", "", "business"), "USD")
 
 
-def test_the_sweep_has_no_age_until_every_slot_has_run(app, client):
+def test_the_sweep_has_no_age_until_every_slot_has_been_swept(app, client):
     app.settings.update({"sentinel.origins": "LAX"})
     slots = sentinel.slots(app.settings)
     assert client.get("/api/collapses").json() == {"hits": [], "cycle_age_s": None}
     for slot in slots[1:]:
-        sentinel.mark_run(app.db, slot)
+        sentinel.mark_run(app.db, slot, swept=True)
+    sentinel.mark_run(app.db, slots[0], swept=False)
     assert client.get("/api/collapses").json()["cycle_age_s"] is None
-    store_row(app, "sentinel_run", slot=slots[0].key, last_run=now() - SECONDS_PER_HOUR)
+    t_swept = now() - SECONDS_PER_HOUR
+    app.db.execute(
+        "UPDATE sentinel_run SET last_success = ? WHERE slot = ?", (t_swept, slots[0].key)
+    )
     age_s = client.get("/api/collapses").json()["cycle_age_s"]
     assert SECONDS_PER_HOUR <= age_s < SECONDS_PER_HOUR + 60
 

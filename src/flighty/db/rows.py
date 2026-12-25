@@ -195,6 +195,8 @@ class HuntCell(TableRow):
     price: float | None
     origin: str
     destination: str
+    t_depart: str
+    flight_numbers: str
     searched_at: int
 
     @property
@@ -216,6 +218,8 @@ class SplitPart(TableRow):
     destination: str
     part_depart: str
     part_return: str
+    t_depart: str
+    flight_numbers: str
     searched_at: int
 
 
