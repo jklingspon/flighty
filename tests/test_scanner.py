@@ -274,11 +274,16 @@ def test_a_queued_job_goes_before_the_arms_and_is_published_when_done(app, googl
     assert published(inbox)[-1] == {"topic": "job", "data": {"tag": "check:SAN-CDG"}}
 
 
-def test_a_job_whose_search_fails_is_marked_failed_and_stores_nothing(app, google):
-    google.search_outcome = TIMED_OUT
+@pytest.mark.parametrize("outcome", [TIMED_OUT, ValueError("travel date is in the past")])
+def test_a_job_whose_search_fails_waits_for_a_later_attempt_and_stores_nothing(
+    app, google, outcome
+):
+    google.search_outcome = outcome
     jobs.enqueue_search(app.db, TOKYO, 5.0, "check")
     assert Scanner(app).google_step()
-    assert job_states(app) == {"check": "failed"}
+    assert job_states(app) == {"check": "queued"}
+    assert jobs.next_search_job(app.db) is None
+    assert app.db.scalar("SELECT ok FROM probe_log") == 0
     assert app.db.scalar("SELECT COUNT(*) FROM fare") == 0
 
 
@@ -461,11 +466,12 @@ def test_the_kiwi_lane_prices_whole_areas_one_after_the_other(app, kiwi):
     assert probe_purposes(app) == ["sentinel", "sentinel"]
 
 
-def test_the_cheapest_dates_of_an_area_become_fares_and_open_no_deal(app, kiwi):
-    kiwi.outcome = [quote(340.0, source="kiwi"), quote(441.0, "KIX", source="kiwi")]
+def test_the_cheapest_dates_of_an_area_become_fares_and_deals_to_confirm(app, kiwi):
+    kiwi.outcome = [quote(40.0, source="kiwi"), quote(441.0, "KIX", source="kiwi")]
     Scanner(app).kiwi_step()
     assert app.db.scalar("SELECT COUNT(*) FROM fare WHERE source = 'kiwi'") == 2
-    assert app.db.scalar("SELECT COUNT(*) FROM deal") == 0
+    (deal,) = app.db.query("SELECT destination, state FROM deal")
+    assert tuple(deal) == ("NRT", "candidate")
 
 
 def test_a_round_trip_that_collapses_is_checked_on_its_own_dates(app, kiwi):
@@ -515,11 +521,12 @@ def test_a_queued_hidden_city_lookup_stores_the_fares_and_hidden_fares_it_finds(
     assert job_states(app) == {f"skiplag:SAN-SEA:{DEPART}": "done"}
 
 
-def test_a_hidden_city_lookup_that_fails_is_marked_failed(app, skiplagged):
+def test_a_hidden_city_lookup_that_fails_waits_for_a_later_attempt(app, skiplagged):
     skiplagged.outcome = TIMED_OUT
     jobs.enqueue_skiplagged(app.db, "SAN", "SEA", DEPART)
     assert Scanner(app).skiplagged_step()
-    assert job_states(app) == {f"skiplag:SAN-SEA:{DEPART}": "failed"}
+    assert job_states(app) == {f"skiplag:SAN-SEA:{DEPART}": "queued"}
+    assert jobs.next_skiplagged_job(app.db) is None
 
 
 def test_without_sentinel_origins_the_skiplagged_lane_runs_one_of_its_arms(app, skiplagged):
@@ -612,15 +619,15 @@ def test_started_lanes_work_through_the_queue_and_end_when_stopped(app, lanes):
     assert job_states(app) == {"check": "done"}
 
 
-def test_a_step_that_crashes_does_not_end_its_lane(app, lanes, monkeypatch):
+def test_a_request_that_crashes_makes_way_for_the_next_job(app, lanes, monkeypatch):
     monkeypatch.setattr(scanner_module, "IDLE_WAIT_S", 0)
     app.google = CrashingGoogle(crashes=1)
+    jobs.enqueue_search(app.db, TOKYO, 9.0, "crashes")
     jobs.enqueue_search(app.db, TOKYO, 5.0, "check")
     lanes.start()
     assert app.google.answered.wait(LANE_WAIT_S)
     lanes.stop()
-    assert len(app.google.searches) == 2
-    assert job_states(app) == {"check": "done"}
+    assert job_states(app) == {"crashes": "queued", "check": "done"}
 
 
 def test_a_blocked_provider_is_left_alone_until_the_block_ends(app, lanes, google, skiplagged):

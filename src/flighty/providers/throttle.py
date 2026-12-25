@@ -11,6 +11,7 @@ FAILURES_TOLERATED = 1
 FAILURES_BEFORE_PAUSE = 20
 SLOWER_AFTER_FAILURE = 1.5
 FASTER_AFTER_SUCCESS = 0.8
+BACKOFF_KEPT_AFTER_SUCCESS = 0.9
 MAX_STRETCH = 3.0
 
 
@@ -46,7 +47,7 @@ class Throttle:
 
     def record_success(self) -> None:
         with self._lock:
-            self._backoff_s = 0.0
+            self._backoff_s = _shortened(self._backoff_s)
             self._failures_in_a_row = 0
             self._stretch = max(1.0, self._stretch * FASTER_AFTER_SUCCESS)
             rested_at = time.time() + self.min_rest_s * self._stretch
@@ -75,3 +76,9 @@ class Throttle:
         jitter = random.uniform(0, JITTER_SHARE * self.interval_s)
         with self._lock:
             self._next_allowed = self._reserved_at + self.interval_s + jitter
+
+
+def _shortened(backoff_s: float) -> float:
+    """A single answer between blocks does not end the backoff. A run of answers does."""
+    shorter_s = backoff_s * BACKOFF_KEPT_AFTER_SUCCESS
+    return shorter_s if shorter_s > FIRST_BACKOFF_S / 2 else 0.0

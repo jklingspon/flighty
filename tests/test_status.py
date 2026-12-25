@@ -150,7 +150,7 @@ def test_the_system_page_lists_the_newest_probes_and_the_arms_with_the_most_hits
 def test_the_system_page_counts_the_queued_jobs_of_each_tag(app, client):
     jobs.enqueue_searches(app.db, [TO_TOKYO], 1.0, "check:SAN-NRT")
     jobs.enqueue_searches(app.db, [TO_TOKYO] * 3, 1.0, "sweep:SAN-NRT")
-    jobs.finish_job(app.db, jobs.next_search_job(app.db).id, ok=False)
+    jobs.finish_job(app.db, jobs.next_search_job(app.db).id, ok=True)
     assert client.get("/api/system").json()["jobs"] == [{"tag": "sweep:SAN-NRT", "queued": 3}]
 
 

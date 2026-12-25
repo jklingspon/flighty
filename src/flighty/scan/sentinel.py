@@ -28,6 +28,8 @@ LONG_HAUL_KM = 4000
 FLOOR_USD_PER_KM = {ECONOMY: 0.012, "business": 0.045}
 REPEAT_AFTER_S = 12 * SECONDS_PER_HOUR
 RETRY_REFUSED_AFTER_S = 5 * SECONDS_PER_MINUTE
+REFUSALS_AT_THE_SHORTEST_REST = 4
+MAX_DOUBLINGS = 4
 UNWEIGHTED = 1.0
 NEVER = 0
 SENTINEL_TAG = "sentinel:"
@@ -70,9 +72,11 @@ DROP_PRICES_OUT_OF_USE = (
     "FROM sentinel_price) WHERE recency > ?)"
 )
 MARK_RUN = (
-    "INSERT INTO sentinel_run(slot, last_run, last_success) VALUES (:slot, :now, :swept_at) "
+    "INSERT INTO sentinel_run(slot, last_run, last_success, refusals) "
+    "VALUES (:slot, :now, :swept_at, :refusals) "
     "ON CONFLICT(slot) DO UPDATE SET last_run = excluded.last_run, "
-    "last_success = MAX(last_success, excluded.last_success)"
+    "last_success = MAX(last_success, excluded.last_success), "
+    "refusals = CASE WHEN excluded.refusals THEN refusals + 1 ELSE 0 END"
 )
 PriceSeries = tuple[str, str, str, str, str]
 
@@ -112,12 +116,18 @@ class Slot:
 class SlotRun:
     last_run: int
     last_success: int
+    refusals: int
 
-    def was_refused_since(self, moment: int) -> bool:
-        return self.last_run > max(self.last_success, moment)
+    @property
+    def rested_at(self) -> int:
+        """When to try again. The rest doubles once a slot goes on being refused."""
+        if not self.refusals:
+            return self.last_run
+        doublings = min(max(self.refusals - REFUSALS_AT_THE_SHORTEST_REST, 0), MAX_DOUBLINGS)
+        return self.last_run + RETRY_REFUSED_AFTER_S * 2**doublings
 
 
-NEVER_RUN = SlotRun(NEVER, NEVER)
+NEVER_RUN = SlotRun(NEVER, NEVER, 0)
 
 
 @dataclass(frozen=True)
@@ -169,7 +179,7 @@ def interest_by_region(app: App) -> dict[str, float]:
 
 
 def next_slot(db: Database, candidates: list[Slot]) -> Slot | None:
-    """The slot whose last sweep is oldest for its weight, passing over one refused just now."""
+    """The slot whose last sweep is oldest for its weight, passing over those refused of late."""
     runs = _runs(db)
     moment = now()
 
@@ -177,8 +187,7 @@ def next_slot(db: Database, candidates: list[Slot]) -> Slot | None:
         return slot.weight * (moment - runs.get(slot.key, NEVER_RUN).last_success)
 
     def is_rested(slot: Slot) -> bool:
-        run = runs.get(slot.key, NEVER_RUN)
-        return not run.was_refused_since(moment - RETRY_REFUSED_AFTER_S)
+        return runs.get(slot.key, NEVER_RUN).rested_at <= moment
 
     rested = [slot for slot in candidates if is_rested(slot)]
     return max(rested or candidates, key=urgency, default=None)
@@ -187,7 +196,9 @@ def next_slot(db: Database, candidates: list[Slot]) -> Slot | None:
 def mark_run(db: Database, slot: Slot, swept: bool) -> None:
     """Notes that the slot was tried now, and that it was swept when the request succeeded."""
     moment = now()
-    db.execute(MARK_RUN, {"slot": slot.key, "now": moment, "swept_at": moment if swept else NEVER})
+    swept_at, refusals = (moment, 0) if swept else (NEVER, 1)
+    run = {"slot": slot.key, "now": moment, "swept_at": swept_at, "refusals": refusals}
+    db.execute(MARK_RUN, run)
 
 
 def random_departure(settings: Settings) -> str:
@@ -249,8 +260,8 @@ def _gateway_weights(app: App) -> dict[str, float]:
 
 
 def _runs(db: Database) -> dict[str, SlotRun]:
-    rows = db.query("SELECT slot, last_run, last_success FROM sentinel_run")
-    return {row["slot"]: SlotRun(row["last_run"], row["last_success"]) for row in rows}
+    rows = db.query("SELECT slot, last_run, last_success, refusals FROM sentinel_run")
+    return {slot: SlotRun(*run) for slot, *run in rows}
 
 
 def _series(quote: Quote) -> PriceSeries:

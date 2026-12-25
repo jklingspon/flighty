@@ -109,13 +109,27 @@ def test_a_region_of_interest_is_swept_before_a_staler_slot_of_less_interest(app
 def test_a_refused_slot_stays_the_stalest_and_is_passed_over_for_a_few_minutes(app):
     refused, swept = sentinel.slots(app.settings)[:2]
     swept_ago(app, swept, tried_s=SECONDS_PER_HOUR)
-    swept_ago(app, refused, tried_s=60, swept_s=2 * SECONDS_PER_HOUR)
+    swept_ago(app, refused, tried_s=2 * SECONDS_PER_HOUR)
+    sentinel.mark_run(app.db, refused, swept=False)
     assert sentinel.next_slot(app.db, [refused, swept]) == swept
     assert sentinel.next_slot(app.db, [refused]) == refused
     app.db.execute(
         "UPDATE sentinel_run SET last_run = last_run - ?", (sentinel.RETRY_REFUSED_AFTER_S,)
     )
     assert sentinel.next_slot(app.db, [refused, swept]) == refused
+
+
+def test_a_slot_that_is_always_refused_rests_longer_and_longer(app):
+    refused, swept = sentinel.slots(app.settings)[:2]
+    swept_ago(app, swept, tried_s=0)
+    for _ in range(sentinel.REFUSALS_AT_THE_SHORTEST_REST + 1):
+        sentinel.mark_run(app.db, refused, swept=False)
+    app.db.execute(
+        "UPDATE sentinel_run SET last_run = last_run - ?", (sentinel.RETRY_REFUSED_AFTER_S,)
+    )
+    assert sentinel.next_slot(app.db, [refused, swept]) == swept
+    sentinel.mark_run(app.db, refused, swept=True)
+    assert app.db.scalar("SELECT refusals FROM sentinel_run WHERE slot = ?", (refused.key,)) == 0
 
 
 def test_a_refused_run_leaves_the_last_sweep_of_the_slot_as_it_was(app):

@@ -157,7 +157,9 @@ CREATE TABLE IF NOT EXISTS job (
     priority REAL NOT NULL,
     tag TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
-    state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'done', 'failed'))
+    state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'done', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    retry_at INTEGER NOT NULL DEFAULT 0
 );
 DROP INDEX IF EXISTS job_queue;
 CREATE INDEX IF NOT EXISTS job_next ON job (state, kind, priority DESC, id);
@@ -291,7 +293,8 @@ CREATE INDEX IF NOT EXISTS sentinel_price_route
 CREATE TABLE IF NOT EXISTS sentinel_run (
     slot TEXT PRIMARY KEY,
     last_run INTEGER NOT NULL,
-    last_success INTEGER NOT NULL DEFAULT 0
+    last_success INTEGER NOT NULL DEFAULT 0,
+    refusals INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS sentinel_hit (

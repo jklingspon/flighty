@@ -10,7 +10,7 @@ from flighty.app import App
 from flighty.clock import now
 from flighty.db import insert_into, named, upsert_into
 from flighty.db.rows import Fare, RouteStat
-from flighty.providers import HORIZON_SOURCE, HiddenCityQuote, Quote
+from flighty.providers import HiddenCityQuote, Quote
 
 NEW_LOW_RATIO = 0.97
 MIN_PLAUSIBLE_PRICE = 5.0
@@ -149,10 +149,7 @@ def _live_fare(quote: Quote, score: Score, seen_at: int) -> Fare:
 
 
 def _deal_changes(app: App, quotes: list[Quote], scores: list[Score]) -> list[DealChange]:
-    """The cheapest date of a whole horizon looks cheap on every route, so it opens no deal."""
     considered = [
-        app.deals.consider(quote, score)
-        for quote, score in zip(quotes, scores, strict=True)
-        if quote.source != HORIZON_SOURCE
+        app.deals.consider(quote, score) for quote, score in zip(quotes, scores, strict=True)
     ]
     return [change for change in considered if change]

@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from flighty.analysis.audit import AuditedFare
-from flighty.clock import date_pair, days_from_today, now, today
+from flighty.clock import SECONDS_PER_MINUTE, date_pair, days_from_today, now, today
 from flighty.config import Settings
 from flighty.db import Database, insert_into, named
 from flighty.db.rows import Deal
@@ -35,9 +35,16 @@ TIP_PRIORITY = 10.0
 TIP_CHECK_WEEKS = (3, 6, 9, 13, 18, 24, 30, 38)
 TIP_CHECK_NIGHTS = (7, 10)
 COLLAPSE_CHECK_NIGHTS = (None, 7, 10)
+MAX_ATTEMPTS = 3
+RETRY_AFTER_S = 10 * SECONDS_PER_MINUTE
 NEXT_QUEUED = (
-    "SELECT id, tag, payload FROM job WHERE state = 'queued' AND kind = ? "
+    "SELECT id, tag, payload FROM job WHERE state = 'queued' AND kind = ? AND retry_at <= ? "
     "ORDER BY priority DESC, id LIMIT 1"
+)
+RETRY_OR_GIVE_UP = (
+    "UPDATE job SET attempts = attempts + 1, retry_at = :retry_at, "
+    "state = CASE WHEN attempts + 1 < :max_attempts THEN 'queued' ELSE 'failed' END "
+    "WHERE id = :id"
 )
 Route = tuple[str, str]
 Payload = dict[str, Any]
@@ -115,7 +122,7 @@ def is_queued(db: Database, tag: str) -> bool:
 
 
 def next_search_job(db: Database) -> SearchJob | None:
-    queued = db.one(NEXT_QUEUED, (SEARCH,))
+    queued = db.one(NEXT_QUEUED, (SEARCH, now()))
     if queued is None:
         return None
     payload = json.loads(queued["payload"])
@@ -124,14 +131,19 @@ def next_search_job(db: Database) -> SearchJob | None:
 
 
 def next_skiplagged_job(db: Database) -> SkiplaggedJob | None:
-    queued = db.one(NEXT_QUEUED, (SKIPLAGGED,))
+    queued = db.one(NEXT_QUEUED, (SKIPLAGGED, now()))
     if queued is None:
         return None
     return SkiplaggedJob(queued["id"], **json.loads(queued["payload"]))
 
 
 def finish_job(db: Database, job_id: int, ok: bool) -> None:
-    db.execute("UPDATE job SET state = ? WHERE id = ?", ("done" if ok else "failed", job_id))
+    """Marks a job done, or keeps it for a later attempt when its request got no answer."""
+    if ok:
+        db.execute("UPDATE job SET state = 'done' WHERE id = ?", (job_id,))
+        return
+    retry = {"id": job_id, "retry_at": now() + RETRY_AFTER_S, "max_attempts": MAX_ATTEMPTS}
+    db.execute(RETRY_OR_GIVE_UP, retry)
 
 
 def search_request_from(payload: Payload) -> SearchRequest:

@@ -13,6 +13,7 @@ from flighty.providers.throttle import (
 )
 
 T_START = 1_000_000.0
+ANSWERS_THAT_END_A_BACKOFF = 15
 
 
 class SteppedClock:
@@ -106,13 +107,24 @@ def test_a_changed_interval_keeps_the_stretch(clock, no_jitter):
     assert throttle.interval_s == 6.0
 
 
-def test_a_block_backs_off_for_a_minute_and_doubles_until_a_success(clock):
+def test_a_block_backs_off_for_a_minute_and_doubles_until_a_run_of_answers(clock):
     throttle = Throttle(0.0)
     assert throttle.record_block() == FIRST_BACKOFF_S
     assert throttle.seconds_until_ready() == FIRST_BACKOFF_S
     assert throttle.record_block() == 2 * FIRST_BACKOFF_S
-    throttle.record_success()
+    for _ in range(ANSWERS_THAT_END_A_BACKOFF):
+        throttle.record_success()
     assert throttle.record_block() == FIRST_BACKOFF_S
+
+
+def test_the_backoff_grows_while_every_other_request_is_blocked(clock):
+    throttle = Throttle(0.0)
+    waits = []
+    for _ in range(5):
+        waits.append(throttle.record_block())
+        throttle.record_success()
+    assert waits == sorted(waits)
+    assert waits[-1] > 5 * FIRST_BACKOFF_S
 
 
 def test_the_backoff_after_blocks_stops_growing_at_an_hour(clock):

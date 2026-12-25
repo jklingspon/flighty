@@ -184,7 +184,7 @@ class Maintenance:
                 (now() - PROBE_LOG_RETENTION_DAYS * SECONDS_PER_DAY,),
             )
             db.execute(
-                "DELETE FROM job WHERE state != 'queued' AND created_at < ?",
+                "DELETE FROM job WHERE created_at < ?",
                 (now() - JOB_RETENTION_DAYS * SECONDS_PER_DAY,),
             )
 

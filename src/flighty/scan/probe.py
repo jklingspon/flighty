@@ -97,6 +97,10 @@ class Prober:
             throttle.record_failure()
             self._log(probe, started, error=str(error))
             return None
+        except Exception as error:
+            logger.exception("%s request crashed: %s", probe.provider, probe.label)
+            self._log(probe, started, error=repr(error))
+            return None
         throttle.record_success()
         self._log(probe, started, quotes=len(findings.quotes))
         return findings

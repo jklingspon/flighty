@@ -475,4 +475,4 @@ def test_old_probe_logs_and_finished_jobs_are_pruned_while_waiting_jobs_are_kept
     Maintenance(app).prune_logs()
     kept_jobs = app.db.query("SELECT tag, state FROM job ORDER BY id")
     assert app.db.scalar("SELECT COUNT(*) FROM probe_log") == 1
-    assert [tuple(row) for row in kept_jobs] == [("sweep", "queued"), ("recent", "done")]
+    assert [tuple(row) for row in kept_jobs] == [("recent", "done")]

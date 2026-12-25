@@ -73,9 +73,23 @@ def test_progress_counts_the_waiting_and_the_finished_of_one_tag(app):
     succeeded = jobs.next_search_job(app.db)
     jobs.finish_job(app.db, succeeded.id, ok=True)
     failed = jobs.next_search_job(app.db)
-    jobs.finish_job(app.db, failed.id, ok=False)
+    for _ in range(jobs.MAX_ATTEMPTS):
+        jobs.finish_job(app.db, failed.id, ok=False)
     assert jobs.progress(app.db, "sweep:SAN-JP") == jobs.Progress(queued=1, finished=2)
     assert jobs.progress(app.db, "unknown") == jobs.Progress(queued=0, finished=0)
+
+
+def test_a_refused_job_comes_back_after_a_rest_and_is_given_up_after_three_attempts(app):
+    jobs.enqueue_search(app.db, TOKYO, 9.0, "refused")
+    jobs.enqueue_search(app.db, OSAKA, 1.0, "next")
+    for _ in range(jobs.MAX_ATTEMPTS):
+        refused = jobs.next_search_job(app.db)
+        assert refused.tag == "refused"
+        jobs.finish_job(app.db, refused.id, ok=False)
+        assert jobs.next_search_job(app.db).tag == "next"
+        app.db.execute("UPDATE job SET retry_at = 0")
+    assert jobs.next_search_job(app.db).tag == "next"
+    assert app.db.scalar("SELECT state FROM job WHERE tag = 'refused'") == "failed"
 
 
 def test_a_skiplagged_route_is_queued_once_until_its_job_has_run(app):
