@@ -316,6 +316,22 @@ class FittedPrior(TableRow):
 class RouteStat(TableRow):
     TABLE: ClassVar[str] = "route_stat"
 
+@dataclass(frozen=True)
+class VerdictRate(TableRow):
+    """How many backtested drop signals of one verdict a model gave, and how many came true."""
+
+    TABLE: ClassVar[str] = "drop_calibration"
+
+    run_id: int
+    verdict: str
+    signals: int
+    drops: int
+
+    @property
+    def rate(self) -> float:
+        return self.drops / self.signals
+
+
     origin: str
     destination: str
     kind: str

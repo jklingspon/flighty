@@ -395,3 +395,11 @@ CREATE TABLE IF NOT EXISTS model_run (
     mae_baseline REAL NOT NULL,
     path TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS drop_calibration (
+    run_id INTEGER NOT NULL,
+    verdict TEXT NOT NULL,
+    signals INTEGER NOT NULL,
+    drops INTEGER NOT NULL,
+    PRIMARY KEY (run_id, verdict)
+);
+

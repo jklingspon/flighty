@@ -15,6 +15,7 @@ from flighty.config import load_env
 from flighty.db.rows import Fare
 from flighty.geo.groups import load_groups
 from flighty.learn.model import train_and_save
+from flighty.learn.calibration import calibrate_latest
 from flighty.providers import ExploreRequest, ProviderError, Quote, SearchRequest, cheapest
 from flighty.scan.arms import build_arms, pick_arm
 from flighty.scan.scanner import Scanner

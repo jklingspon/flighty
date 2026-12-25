@@ -1,6 +1,7 @@
 """Everything the web interface shows about one route."""
 
 import math
+from functools import partial
 from operator import attrgetter
 
 from flighty.analysis import insight
@@ -9,8 +10,9 @@ from flighty.api import schemas
 from flighty.api.decoration import place, shown, ticket
 from flighty.app import App
 from flighty.clock import SECONDS_PER_DAY, now, today
-from flighty.db.rows import Fare, RouteStat
+from flighty.db.rows import Fare, RouteStat, VerdictRate
 from flighty.learn.booking_window import booking_curve, drop_probability
+from flighty.learn.calibration import hit_rates
 from flighty.learn.model import TimingModel, load_latest
 from flighty.scan import flight_log, jobs
 from flighty.scan.flight_log import TrackedFlight
@@ -98,19 +100,22 @@ def _timing(
     if model is None:
         return schemas.RouteTiming(available=False)
     levels = {stat.kind: stat.median_log for stat in stats}
+    judge = partial(_fare_timing, app, model, hit_rates(app.db, model.run_id))
     judged = {
-        kind: _fare_timing(app, model, fare, levels[kind])
+        kind: judge(fare, levels[kind])
         for kind, fare in cheapest_by_kind.items()
         if fare is not None and kind in levels
     }
     return schemas.RouteTiming(available=True, **judged)
 
 
-def _fare_timing(app: App, model: TimingModel, fare: Fare, level: float) -> schemas.Timing:
+def _fare_timing(
+    app: App, model: TimingModel, rates: dict[str, VerdictRate], fare: Fare, level: float
+) -> schemas.Timing:
     return schemas.Timing(
         fare=_listed(app, fare),
         curve=booking_curve(app, model, fare, level),
-        signal=drop_probability(app, model, fare, level),
+        signal=drop_probability(app, model, fare, level, rates),
     )
 
 

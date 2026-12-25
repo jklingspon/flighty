@@ -15,6 +15,7 @@ from flighty.learn.features import CATEGORICAL_FEATURES, FEATURE_NAMES, training
 
 logger = logging.getLogger(__name__)
 QUANTILES = (0.1, 0.5, 0.9)
+MEDIAN = 0.5
 MIN_TRAINING_ROWS = 3000
 VALIDATION_SHARE = 0.2
 BOOSTING_ROUNDS = 300
@@ -37,9 +38,18 @@ class TrainingReport:
     mae_baseline: float
 
 
+@dataclass(frozen=True)
+class HeldOutErrors:
+    """Mean absolute error of the median on held-out rows, beside that of the route level."""
+
+    model: float
+    baseline: float
+
+
 @dataclass
 class TimingModel:
     boosters: dict[float, lgb.Booster]
+    run_id: int | None = None
 
     def quantiles(self, features: list[list[float]]) -> np.ndarray:
         """Relative log price at the 10th, 50th and 90th percentile, one row per input."""
@@ -53,15 +63,23 @@ def train_and_save(app: App) -> TrainingReport | None:
     if len(targets) < MIN_TRAINING_ROWS:
         logger.info("timing model needs %d rows, has %d", MIN_TRAINING_ROWS, len(targets))
         return None
-    split = int(len(targets) * (1 - VALIDATION_SHARE))
-    boosters = _fit(features[:split], targets[:split])
-    validation_error = _median_error(boosters, features[split:], targets[split:])
-    baseline_error = float(np.mean(np.abs(targets[split:])))
-    final = _fit(features, targets)
+    final = fit(features, targets)
     directory = _save(app, final)
-    report = TrainingReport(len(targets), validation_error, baseline_error)
+    errors = _held_out_errors(features, targets)
+    report = TrainingReport(len(targets), errors.model, errors.baseline)
     app.db.execute(STORE_RUN, named(report) | {"trained_at": now(), "path": directory.name})
     return report
+
+
+def _held_out_errors(features: np.ndarray, targets: np.ndarray) -> HeldOutErrors:
+    """Fits the median on the older rows and measures it on the newest fifth."""
+    split = int(len(targets) * (1 - VALIDATION_SHARE))
+    median = _fit_quantile(features[:split], targets[:split], MEDIAN)
+    predicted = median.predict(features[split:])
+    return HeldOutErrors(
+        model=float(np.mean(np.abs(predicted - targets[split:]))),
+        baseline=float(np.mean(np.abs(targets[split:]))),
+    )
 
 
 def load_latest(app: App) -> TimingModel | None:
@@ -78,10 +96,14 @@ def load_latest(app: App) -> TimingModel | None:
         quantile: lgb.Booster(model_file=str(directory / _filename(quantile)))
         for quantile in QUANTILES
     }
-    return TimingModel(boosters)
+    return TimingModel(boosters, run.id)
 
 
-def _fit(features: np.ndarray, targets: np.ndarray) -> dict[float, lgb.Booster]:
+def fit(features: np.ndarray, targets: np.ndarray) -> dict[float, lgb.Booster]:
+    return {quantile: _fit_quantile(features, targets, quantile) for quantile in QUANTILES}
+
+
+def _fit_quantile(features: np.ndarray, targets: np.ndarray, quantile: float) -> lgb.Booster:
     dataset = lgb.Dataset(
         features,
         label=targets,
@@ -89,17 +111,7 @@ def _fit(features: np.ndarray, targets: np.ndarray) -> dict[float, lgb.Booster]:
         categorical_feature=CATEGORICAL_FEATURES,
         free_raw_data=False,
     )
-    return {
-        quantile: lgb.train({**BOOSTER_PARAMS, "alpha": quantile}, dataset, BOOSTING_ROUNDS)
-        for quantile in QUANTILES
-    }
-
-
-def _median_error(
-    boosters: dict[float, lgb.Booster], features: np.ndarray, targets: np.ndarray
-) -> float:
-    predicted = boosters[0.5].predict(features)
-    return float(np.mean(np.abs(predicted - targets)))
+    return lgb.train({**BOOSTER_PARAMS, "alpha": quantile}, dataset, BOOSTING_ROUNDS)
 
 
 def _save(app: App, boosters: dict[float, lgb.Booster]) -> Path:

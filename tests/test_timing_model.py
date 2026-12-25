@@ -1,46 +1,16 @@
 import math
-import random
 import shutil
 from dataclasses import replace
 from datetime import date, timedelta
 from operator import attrgetter
 
 from factories import stored_fare
-from flighty.clock import now, today
-from flighty.db.rows import Fare
+from flighty.db.rows import Fare, VerdictRate
 from flighty.learn.booking_window import booking_curve, drop_probability
 from flighty.learn.model import load_latest, train_and_save
+from timing_data import ROUTE_LEVEL, seed_observations
 
-ROUTE_LEVEL = 600.0
-CHEAPEST_LEAD = 60
-OBSERVATIONS = 4000
-
-
-def synthetic_price(lead_days: int, rng: random.Random) -> float:
-    """Cheapest near 60 days out, dearer both close in and far out."""
-    penalty = 0.35 * abs(math.log(lead_days / CHEAPEST_LEAD))
-    return ROUTE_LEVEL * math.exp(penalty + rng.gauss(0, 0.04))
-
-
-def seed_observations(app) -> None:
-    rng = random.Random(7)
-    rows = []
-    for _ in range(OBSERVATIONS):
-        lead = rng.randint(3, 300)
-        seen_day = today() - timedelta(days=rng.randint(0, 90))
-        depart = seen_day + timedelta(days=lead)
-        seen_at = now() - (today() - seen_day).days * 86400
-        price = synthetic_price(lead, rng)
-        rows.append({"seen_at": seen_at, "depart_date": depart.isoformat(), "price": price})
-    app.db.executemany(
-        "INSERT INTO observation(seen_at, source, origin, destination, depart_date, price, stops) "
-        "VALUES (:seen_at, 'google', 'SAN', 'NRT', :depart_date, :price, 1)",
-        rows,
-    )
-    app.db.execute(
-        "INSERT INTO route_stat VALUES ('SAN', 'NRT', 'ow', ?, ?, 0.1, 400, ?)",
-        (OBSERVATIONS, math.log(ROUTE_LEVEL), now()),
-    )
+NEVER_BACKTESTED = {}
 
 
 def fare_departing_in(days: int, price: float) -> Fare:
@@ -64,10 +34,27 @@ def test_drop_signal_follows_the_curve(app):
     train_and_save(app)
     model = load_latest(app)
     level = math.log(ROUTE_LEVEL)
-    overpriced_early = drop_probability(app, model, fare_departing_in(75, 900.0), level)
-    fair_at_the_low = drop_probability(app, model, fare_departing_in(55, 600.0), level)
-    assert overpriced_early.verdict == "wait"
-    assert fair_at_the_low.verdict == "buy"
+    overpriced_early = fare_departing_in(75, 900.0)
+    fair_at_the_low = fare_departing_in(55, 600.0)
+    leaving_tomorrow = fare_departing_in(1, 900.0)
+    assert drop_probability(app, model, overpriced_early, level, NEVER_BACKTESTED).verdict == "wait"
+    assert drop_probability(app, model, fair_at_the_low, level, NEVER_BACKTESTED).verdict == "buy"
+    assert drop_probability(app, model, leaving_tomorrow, level, NEVER_BACKTESTED).probability == 0
+
+
+def test_a_backtested_verdict_carries_its_measured_rate(app):
+    seed_observations(app)
+    train_and_save(app)
+    model = load_latest(app)
+    rates = {"wait": VerdictRate(run_id=model.run_id, verdict="wait", signals=40, drops=30)}
+    signal = drop_probability(
+        app, model, fare_departing_in(75, 900.0), math.log(ROUTE_LEVEL), rates
+    )
+    assert (signal.verdict, signal.measured_rate, signal.backtested) == ("wait", 0.75, 40)
+    unmeasured = drop_probability(
+        app, model, fare_departing_in(55, 600.0), math.log(ROUTE_LEVEL), rates
+    )
+    assert (unmeasured.measured_rate, unmeasured.backtested) == (None, 0)
 
 
 def test_model_loads_after_the_data_directory_moves(app, tmp_path):

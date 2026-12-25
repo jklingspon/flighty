@@ -7,17 +7,22 @@ from flighty.analysis.insight import store_insight
 from flighty.api import route_detail as route_page
 from flighty.api.route_detail import route_detail
 from flighty.clock import days_from_today
+from flighty.db import insert_into, named
+from flighty.db.rows import VerdictRate
 from flighty.providers import PriceInsight, Quote
 from flighty.scan.ingest import ingest_quotes
 
 LOW, TYPICAL, HIGH = -0.2, 0.0, 0.2
 DEPART = days_from_today(90).isoformat()
 BACK = days_from_today(97).isoformat()
+MODEL_RUN = 7
 DAILY_PRICES = ((1792911600, 920.0), (1792998000, 918.0))
 
 
 class FlatModel:
     """Predicts the route's usual price at every lead time."""
+
+    run_id = MODEL_RUN
 
     def quantiles(self, features: list[list[float]]) -> np.ndarray:
         return np.array([[LOW, TYPICAL, HIGH] for _ in features])
@@ -64,6 +69,16 @@ def test_the_curve_is_centred_on_the_usual_price_of_the_route(modelled):
     for point in detail.timing.ow.curve.points:
         assert math.isclose(point.typical, usual)
         assert point.low < point.typical < point.high
+
+
+def test_the_signal_carries_the_rate_measured_for_its_verdict_in_backtest(modelled):
+    ingest_quotes(modelled, [one_way(450.0)])
+    unmeasured = route_detail(modelled, "SAN", "NRT").timing.ow.signal
+    assert (unmeasured.measured_rate, unmeasured.backtested) == (None, 0)
+    rate = VerdictRate(run_id=MODEL_RUN, verdict=unmeasured.verdict, signals=50, drops=10)
+    modelled.db.execute(insert_into(VerdictRate.TABLE, VerdictRate.column_names()), named(rate))
+    measured = route_detail(modelled, "SAN", "NRT").timing.ow.signal
+    assert (measured.measured_rate, measured.backtested) == (0.2, 50)
 
 
 def test_a_kind_without_fares_has_no_timing(modelled):
