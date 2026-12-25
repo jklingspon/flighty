@@ -120,19 +120,19 @@ def tip(title: str, mistake: bool) -> Tip:
     )
 
 
-def test_a_silent_scanner_is_reported_on_discord_and_on_the_phone(app, outbox):
-    app.alerter.announce_silence(20)
+def test_a_silent_source_is_reported_on_discord_and_on_the_phone(app, outbox):
+    app.alerter.announce_silence("google", 20)
     (message,) = outbox.messages
     (pushed,) = outbox.pushes
-    assert message["embeds"][0]["title"] == "flighty scanner is silent"
+    assert message["embeds"][0]["title"] == "flighty gets no answer from google"
     assert "20 minutes" in message["embeds"][0]["description"]
-    assert pushed["headers"]["Title"] == "flighty scanner is silent"
+    assert pushed["headers"]["Title"] == "flighty gets no answer from google"
     assert b"20 minutes" in pushed["content"]
 
 
 def test_the_phone_is_still_notified_while_discord_is_down(app, outbox):
     outbox.discord_is_down = True
-    app.alerter.announce_silence(20)
+    app.alerter.announce_silence("google", 20)
     assert outbox.messages == []
     assert len(outbox.pushes) == 1
 
@@ -140,9 +140,9 @@ def test_the_phone_is_still_notified_while_discord_is_down(app, outbox):
 def test_the_webhook_of_the_environment_serves_until_one_is_set(app, outbox):
     app.settings.update({"alert.discord_webhook_url": ""})
     alerter = Alerter(app.db, app.settings, app.index, ENV_HOOK)
-    alerter.announce_silence(20)
+    alerter.announce_silence("google", 20)
     app.settings.update({"alert.discord_webhook_url": HOOK})
-    alerter.announce_silence(40)
+    alerter.announce_silence("google", 40)
     assert [message["url"] for message in outbox.messages] == [ENV_HOOK, HOOK]
 
 

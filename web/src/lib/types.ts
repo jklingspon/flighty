@@ -347,6 +347,7 @@ type ProviderStatus = {
   probes: number;
   ok: number;
   avg_ms: number;
+  last_answer_at: number | null;
   blocked_for_s: number;
 };
 

@@ -83,10 +83,11 @@ class Alerter:
         }
         return [_checked(channel, send) for channel, send in sends.items()]
 
-    def announce_silence(self, minutes: int) -> None:
-        text = f"No Google request has succeeded for {minutes} minutes. Deals are being missed."
-        self._announce(Embed(title="flighty scanner is silent", description=text))
-        self._push("flighty scanner is silent", text, "")
+    def announce_silence(self, source: str, minutes: int) -> None:
+        title = f"flighty gets no answer from {source}"
+        text = f"No {source} request has succeeded for {minutes} minutes. Deals are being missed."
+        self._announce(Embed(title=title, description=text))
+        self._push(title, text, "")
 
     def flush_digest(self) -> int:
         """Posts the live deals not yet announced and returns how many were delivered."""

@@ -388,6 +388,7 @@ class ProviderStatus(BaseModel):
     ok: int
     avg_ms: float
     quotes: int
+    last_answer_at: int | None
     blocked_for_s: int
 
 

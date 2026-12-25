@@ -35,7 +35,7 @@ export const SETTING_NOTES: Record<string, string> = {
   'alert.route_cooldown_h': 'hours before the same route alerts again',
   'alert.discord_webhook_url': 'Discord webhook address',
   'alert.ntfy_url': 'ntfy topic address for urgent phone alerts',
-  'alert.silence_after_min': 'minutes without a Google answer before a warning is sent',
+  'alert.silence_after_min': 'minutes without an answer from a source before a warning is sent',
   'audit.min_match_rate': 'share of live checks a source must pass to stay trusted',
   'sentinel.origins': 'airports the world sweep leaves from',
   'hunt.searches_per_round': 'searches per round for each watched trip',

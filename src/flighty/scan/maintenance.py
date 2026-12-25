@@ -17,6 +17,7 @@ from flighty.learn.model import train_and_save
 from flighty.providers import ProviderError
 from flighty.providers.google import MAX_AIRPORTS_PER_SIDE
 from flighty.scan import flight_log, hidden_trips, hunts, jobs, sentinel, split, way_back
+from flighty.scan.arms import EXPLORE_LANE
 from flighty.scan.ingest import ingest_quotes
 from flighty.tips.reader import pull_tips
 
@@ -31,6 +32,7 @@ HUNT_INTERVAL_S = 120
 HIDDEN_TRIP_INTERVAL_S = 900
 WAY_BACK_INTERVAL_S = 10 * SECONDS_PER_MINUTE
 TRAVELPAYOUTS_INTERVAL_S = 6 * SECONDS_PER_HOUR
+WATCHED_SOURCES = ("google", EXPLORE_LANE, "skiplagged")
 
 
 class Maintenance:
@@ -38,7 +40,7 @@ class Maintenance:
         self._app = app
         self._last_run: dict[str, float] = {}
         self._started_at = now()
-        self._silence_reported = False
+        self._reported_silent: set[str] = set()
 
     def step(self) -> bool:
         """Runs every task that is due. Always idle afterwards, so the lane sleeps between steps."""
@@ -93,17 +95,18 @@ class Maintenance:
             app.alerter.mark_expired(deal_id)
 
     def check_silence(self) -> None:
-        """Reports once when Google stops answering, and resets when it answers again."""
-        app = self._app
-        limit_min = app.settings.get("alert.silence_after_min")
-        last_success = app.db.scalar(
-            "SELECT MAX(at) FROM probe_log WHERE ok = 1 AND provider LIKE 'google%'"
-        )
-        silent_min = (now() - (last_success or self._started_at)) // SECONDS_PER_MINUTE
-        is_silent = app.settings.get("scan.enabled") and silent_min >= limit_min
-        if is_silent and not self._silence_reported:
-            app.alerter.announce_silence(silent_min)
-        self._silence_reported = bool(is_silent)
+        """Reports each source once when it stops answering, and again after it has answered."""
+        if not self._app.settings.get("scan.enabled"):
+            self._reported_silent.clear()
+            return
+        limit_min = self._app.settings.get("alert.silence_after_min")
+        for source in WATCHED_SOURCES:
+            silent_min = self._silent_min(source)
+            if silent_min < limit_min:
+                self._reported_silent.discard(source)
+            elif source not in self._reported_silent:
+                self._reported_silent.add(source)
+                self._app.alerter.announce_silence(source, silent_min)
 
     def price_hidden_trips(self) -> None:
         app = self._app
@@ -192,6 +195,12 @@ class Maintenance:
         with db.transaction():
             db.execute("DELETE FROM observation WHERE seen_at < ?", (oldest_kept,))
             sentinel.forget_prices_out_of_use(db)
+
+    def _silent_min(self, source: str) -> int:
+        last_success = self._app.db.scalar(
+            "SELECT MAX(at) FROM probe_log WHERE ok = 1 AND provider = ?", (source,)
+        )
+        return (now() - (last_success or self._started_at)) // SECONDS_PER_MINUTE
 
     def _origins(self) -> list[str]:
         origins = enabled_airports(self._app.db, self._app.index, "origin")

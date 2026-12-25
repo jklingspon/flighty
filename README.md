@@ -424,9 +424,9 @@ the highest priority.
 
 `flighty alert-test` sends a test message through both channels.
 
-A watchdog checks every minute for the last successful Google request. When none has succeeded
-for 15 minutes (`alert.silence_after_min`) it sends one notice, and it arms again once Google
-answers.
+A watchdog checks every minute for the last successful request to Google search, Explore and
+Skiplagged. A source that has not answered for 60 minutes (`alert.silence_after_min`) is reported
+once, and again only after it has answered in between.
 
 ## SETTINGS
 
@@ -455,7 +455,7 @@ All settings are edited in the Setup view or through `PUT /api/settings`.
 | `alert.route_cooldown_h` | 24 | Hours before the same route is alerted again. |
 | `alert.discord_webhook_url` | empty | Discord webhook. |
 | `alert.ntfy_url` | empty | ntfy topic address. |
-| `alert.silence_after_min` | 15 | Minutes without a Google reply before the watchdog fires. |
+| `alert.silence_after_min` | 60 | Minutes without a reply from a source before the watchdog fires. |
 | `audit.min_match_rate` | 0.8 | Match rate below which a source is excluded. |
 | `sentinel.origins` | LAX, SAN | Origins of the sentinel sweep. |
 | `hunt.searches_per_round` | 12 | Searches per hunt round. |

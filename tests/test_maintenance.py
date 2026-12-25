@@ -27,6 +27,7 @@ from flighty.scan.maintenance import (
     FARE_AGEING_INTERVAL_S,
     JOB_RETENTION_DAYS,
     PROBE_LOG_RETENTION_DAYS,
+    WATCHED_SOURCES,
     Maintenance,
 )
 from flighty.scan.probe import Prober, search_probe, skiplagged_anywhere_probe
@@ -52,7 +53,8 @@ LOG_PROBE = (
     "INSERT INTO probe_log(at, provider, kind, purpose, label, ok, quotes, elapsed_ms) "
     "VALUES (?, 'google', 'search', 'scan', 'SAN>NRT', 1, 0, 5)"
 )
-SILENCE_LIMIT_MIN = 15
+SILENCE_LIMIT_MIN = 60
+SILENT = "flighty gets no answer from"
 HISTORY_DAYS = ("2099-03-10", "2099-03-11", "2099-03-12")
 AIRPORTS = ("SAN", "LAX", "SEA", "PDX", "NRT", "KIX", "OKD", "CDG")
 
@@ -278,7 +280,7 @@ def test_a_deal_and_a_rule_match_end_with_their_departure(app):
     assert [row["depart_date"] for row in matches] == [DEPART]
 
 
-def test_google_falling_silent_is_reported_once(app, clock, pushed_titles):
+def test_every_silent_source_is_reported_once(app, clock, pushed_titles):
     maintenance = Maintenance(app)
     clock.advance((SILENCE_LIMIT_MIN - 1) * SECONDS_PER_MINUTE)
     maintenance.check_silence()
@@ -286,10 +288,10 @@ def test_google_falling_silent_is_reported_once(app, clock, pushed_titles):
     clock.advance(2 * SECONDS_PER_MINUTE)
     maintenance.check_silence()
     maintenance.check_silence()
-    assert pushed_titles == ["flighty scanner is silent"]
+    assert pushed_titles == [f"{SILENT} {source}" for source in WATCHED_SOURCES]
 
 
-def test_silence_is_reported_again_after_google_answered_in_between(app, clock, pushed_titles):
+def test_silence_is_reported_again_after_the_source_answered_in_between(app, clock, pushed_titles):
     app.google = Google()
     maintenance = Maintenance(app)
     clock.advance(SILENCE_LIMIT_MIN * SECONDS_PER_MINUTE)
@@ -298,16 +300,18 @@ def test_silence_is_reported_again_after_google_answered_in_between(app, clock, 
     maintenance.check_silence()
     clock.advance(SILENCE_LIMIT_MIN * SECONDS_PER_MINUTE)
     maintenance.check_silence()
-    assert len(pushed_titles) == 2
+    assert pushed_titles.count(f"{SILENT} google") == 2
 
 
-def test_an_answer_from_skiplagged_does_not_break_the_silence_of_google(app, clock, pushed_titles):
+def test_an_answering_source_does_not_hide_that_another_is_silent(app, clock, pushed_titles):
+    app.google = Google()
     app.skiplagged = Skiplagged()
     maintenance = Maintenance(app)
     clock.advance(SILENCE_LIMIT_MIN * SECONDS_PER_MINUTE)
+    Prober(app).run(search_probe(app, TOKYO, "scan"))
     Prober(app).run(skiplagged_anywhere_probe(app, "SAN", DEPART))
     maintenance.check_silence()
-    assert len(pushed_titles) == 1
+    assert pushed_titles == [f"{SILENT} google-explore"]
 
 
 def test_a_paused_scan_is_not_reported_as_silent(app, clock, pushed_titles):

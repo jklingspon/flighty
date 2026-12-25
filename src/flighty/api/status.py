@@ -27,7 +27,8 @@ OVERVIEW_COUNTS = (
 )
 PROVIDERS_TODAY = (
     "SELECT provider, COUNT(*) AS probes, SUM(ok) AS ok, AVG(elapsed_ms) AS avg_ms, "
-    "SUM(quotes) AS quotes FROM probe_log WHERE at >= ? GROUP BY provider"
+    "SUM(quotes) AS quotes, MAX(CASE WHEN ok = 1 THEN at END) AS last_answer_at "
+    "FROM probe_log WHERE at >= ? GROUP BY provider"
 )
 QUEUED_JOBS_BY_TAG = (
     "SELECT tag, COUNT(*) AS queued FROM job INDEXED BY job_queued_tag WHERE state = 'queued' "
@@ -42,6 +43,7 @@ class ProviderDay:
     ok: int
     avg_ms: float
     quotes: int
+    last_answer_at: int | None
 
 
 def overview_counts(app: App) -> schemas.Overview:
@@ -92,6 +94,7 @@ def _providers_today(app: App) -> list[schemas.ProviderStatus]:
             ok=day.ok,
             avg_ms=day.avg_ms,
             quotes=day.quotes,
+            last_answer_at=day.last_answer_at,
             blocked_for_s=_blocked_for_s(app, day.provider),
         )
         for day in days

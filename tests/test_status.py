@@ -112,7 +112,9 @@ def test_the_overview_does_not_count_the_observations_no_page_shows(client):
 
 
 def test_the_system_page_sums_the_probes_of_each_provider_today(app, client):
-    log_probe(app, "google", now(), ok=1, quotes=4, elapsed_ms=100)
+    answered_at = now()
+    log_probe(app, "google", answered_at, ok=1, quotes=4, elapsed_ms=100)
+    log_probe(app, "google-explore", now(), ok=0)
     log_probe(app, "google", now(), ok=0, quotes=0, elapsed_ms=300)
     log_probe(app, "travelpayouts", now(), quotes=9)
     log_probe(app, "skiplagged", start_of_local_day() - SECONDS_PER_DAY)
@@ -121,7 +123,9 @@ def test_the_system_page_sums_the_probes_of_each_provider_today(app, client):
         status["provider"]: status for status in client.get("/api/system").json()["providers"]
     }
     google = providers["google"]
-    assert set(providers) == {"google", "travelpayouts"}
+    assert set(providers) == {"google", "google-explore", "travelpayouts"}
+    assert google["last_answer_at"] == answered_at
+    assert providers["google-explore"]["last_answer_at"] is None
     assert (google["probes"], google["ok"], google["quotes"], google["avg_ms"]) == (2, 1, 4, 200.0)
     assert BLOCKED_FOR_S - 5 <= google["blocked_for_s"] <= BLOCKED_FOR_S
     assert providers["travelpayouts"]["blocked_for_s"] == 0

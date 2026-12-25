@@ -35,7 +35,7 @@ DEFAULT_SETTINGS: dict[str, SettingValue] = {
     "alert.route_cooldown_h": 24,
     "alert.discord_webhook_url": "",
     "alert.ntfy_url": "",
-    "alert.silence_after_min": 15,
+    "alert.silence_after_min": 60,
     "audit.min_match_rate": 0.8,
     "sentinel.origins": "LAX, SAN",
     "hunt.searches_per_round": 12,

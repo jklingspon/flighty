@@ -16,8 +16,22 @@ const MINUTE = 60;
 
 const BUSY_SYSTEM = systemData({
   providers: [
-    { provider: 'google', probes: 200, ok: 190, avg_ms: 812.4, blocked_for_s: 0 },
-    { provider: 'skiplagged', probes: 20, ok: 10, avg_ms: 400, blocked_for_s: 90 },
+    {
+      provider: 'google',
+      probes: 200,
+      ok: 190,
+      avg_ms: 812.4,
+      last_answer_at: T_NOW - 3 * MINUTE,
+      blocked_for_s: 0,
+    },
+    {
+      provider: 'skiplagged',
+      probes: 20,
+      ok: 0,
+      avg_ms: 400,
+      last_answer_at: null,
+      blocked_for_s: 90,
+    },
   ],
   recent: [
     {
@@ -183,6 +197,8 @@ describe('System', () => {
     expect(summary).toContain('google requests 200');
     expect(summary).toContain('google avg ms 812 google state ok');
     expect(summary).toContain('skiplagged state backoff 90s');
+    expect(summary).toContain('google last answer 3m');
+    expect(summary).toContain('skiplagged last answer none today');
     expect(summary).toContain('scan slices 1,200 slices visited 300');
     expect(summary).toContain('travelpayouts on');
   });
