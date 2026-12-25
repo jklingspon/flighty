@@ -17,6 +17,7 @@
 <Panel
   title="published deals"
   note="highlighted when they name one of your origins or destinations"
+  error={tips.error}
 >
   {#each tips.value as tip (tip.id)}
     <FeedEntry>

@@ -2,7 +2,6 @@
   import AirlineWithBagFee from '../../components/AirlineWithBagFee.svelte';
   import ExternalLink from '../../components/ExternalLink.svelte';
   import RouteLink from '../../components/RouteLink.svelte';
-  import { isOnControl } from '../../lib/dom';
   import {
     age,
     cabinLabel,
@@ -14,7 +13,7 @@
     usd,
     zScore,
   } from '../../lib/format';
-  import { go } from '../../lib/router.svelte';
+  import { openRouteFromRow } from '../../lib/rowClick';
   import { zTone } from '../../lib/scoring';
   import type { Deal } from '../../lib/types';
 
@@ -38,14 +37,12 @@
     if (deal.state === 'candidate') return 'unverified';
     return deal.state === 'live' ? 'live' : expiryLabel();
   }
-
-  function openRoute(event: MouseEvent): void {
-    if (isOnControl(event)) return;
-    go('route', deal.origin, deal.destination);
-  }
 </script>
 
-<tr class={['clickable', { expired: deal.state === 'expired' }]} onclick={openRoute}>
+<tr
+  class={['clickable', { expired: deal.state === 'expired' }]}
+  onclick={(click) => openRouteFromRow(click, deal)}
+>
   <td><span class={['tag', deal.tier === 'mistake' ? 'bad' : 'accent']}>{deal.tier}</span></td>
   <td><RouteLink origin={deal.origin} destination={deal.destination} /></td>
   <td>{deal.city ?? ''} <span class="dim country">{deal.country ?? ''}</span></td>

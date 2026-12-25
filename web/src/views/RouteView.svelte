@@ -1,5 +1,7 @@
 <script lang="ts">
+  import FailureNote from '../components/FailureNote.svelte';
   import { get, send } from '../lib/api';
+  import { createAttempt } from '../lib/attempt.svelte';
   import { createQuery } from '../lib/refresh.svelte';
   import type { RouteData } from '../lib/types';
   import BookingWindowPanel from './route/BookingWindowPanel.svelte';
@@ -18,21 +20,27 @@
 
   const route = createQuery<RouteData | null>(null, loadRoute, 'jobPulse');
   const data = $derived(route.value);
+  const sweeping = createAttempt();
 
   async function loadRoute(): Promise<RouteData | null> {
     if (!origin || !destination) return null;
     return get<RouteData>('route', { origin, destination });
   }
 
-  async function sweep(): Promise<void> {
-    const result = await send<{ queued: number }>('POST', 'route/sweep', { origin, destination });
-    message = `${result.queued} searches queued`;
-    await route.refresh();
+  function sweep(): Promise<boolean> {
+    message = '';
+    return sweeping.run(async () => {
+      const queue = { origin, destination };
+      const result = await send<{ queued: number }>('POST', 'route/sweep', queue);
+      message = `${result.queued} searches queued`;
+      await route.refresh();
+    });
   }
 </script>
 
 <div class="layout">
-  <RouteBar {origin} {destination} {data} {message} onsweep={sweep} />
+  <RouteBar {origin} {destination} {data} {message} failure={sweeping.failure} onsweep={sweep} />
+  <FailureNote message={route.error} />
   {#if !data}
     <div class="dim">Enter two airport codes, or pick a route from the feed or radar.</div>
   {:else}

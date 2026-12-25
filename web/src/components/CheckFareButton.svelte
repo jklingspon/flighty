@@ -1,12 +1,16 @@
 <script lang="ts">
   import { send } from '../lib/api';
+  import type { Attempt } from '../lib/attempt.svelte';
   import type { Fare } from '../lib/types';
 
-  let { fare, onqueued }: { fare: Fare; onqueued?: () => void } = $props();
+  let { fare, checking, onqueued }: { fare: Fare; checking: Attempt; onqueued?: () => void } =
+    $props();
 
-  async function check(): Promise<void> {
-    await send('POST', 'fare/check', fare);
-    onqueued?.();
+  function check(): Promise<boolean> {
+    return checking.run(async () => {
+      await send('POST', 'fare/check', fare);
+      onqueued?.();
+    });
   }
 </script>
 

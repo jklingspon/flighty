@@ -49,14 +49,6 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export async function outcomeMessage(
-  action: () => Promise<void>,
-  success: string,
-): Promise<string> {
-  try {
-    await action();
-    return success;
-  } catch (error) {
-    return errorMessage(error);
-  }
+export function loadFailure(error: unknown): string {
+  return `could not load: ${errorMessage(error)}`;
 }

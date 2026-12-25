@@ -3,7 +3,7 @@
   import CheckFareButton from '../../components/CheckFareButton.svelte';
   import ExternalLink from '../../components/ExternalLink.svelte';
   import RouteLink from '../../components/RouteLink.svelte';
-  import { isOnControl } from '../../lib/dom';
+  import type { Attempt } from '../../lib/attempt.svelte';
   import {
     age,
     cabinLabel,
@@ -15,19 +15,14 @@
     usd,
     zScore,
   } from '../../lib/format';
-  import { go } from '../../lib/router.svelte';
+  import { openRouteFromRow } from '../../lib/rowClick';
   import { zTone } from '../../lib/scoring';
   import type { RadarFare } from '../../lib/types';
 
-  let { fare }: { fare: RadarFare } = $props();
-
-  function openRoute(event: MouseEvent): void {
-    if (isOnControl(event)) return;
-    go('route', fare.origin, fare.destination);
-  }
+  let { fare, checking }: { fare: RadarFare; checking: Attempt } = $props();
 </script>
 
-<tr class="clickable" onclick={openRoute}>
+<tr class="clickable" onclick={(click) => openRouteFromRow(click, fare)}>
   <td><RouteLink origin={fare.origin} destination={fare.destination} /></td>
   <td class="city" title="{fare.city}, {fare.country}">
     {fare.city} <span class="dim">{fare.country}</span>
@@ -43,7 +38,7 @@
   <td class="dim flight" title={flightSummary(fare)}>{flightSummary(fare)}</td>
   <td class="num dim">{age(fare.last_seen)} {sourceLabel(fare.source)}</td>
   <td><ExternalLink href={fare.link}>book</ExternalLink></td>
-  <td><CheckFareButton {fare} /></td>
+  <td><CheckFareButton {fare} {checking} /></td>
 </tr>
 
 <style>

@@ -26,6 +26,7 @@
 <Panel
   title="throwaway round trips"
   note="a round trip that costs less than the one-way on the same day, with the return unused"
+  error={throwaways.error}
 >
   <table>
     <thead><HeaderRow labels={COLUMNS} numeric={NUMERIC_COLUMNS} /></thead>

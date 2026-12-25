@@ -1,12 +1,20 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import FailureNote from './FailureNote.svelte';
 
   let {
     title,
     note = '',
+    error = '',
     children,
     actions,
-  }: { title: string; note?: string; children: Snippet; actions?: Snippet } = $props();
+  }: {
+    title: string;
+    note?: string;
+    error?: string;
+    children: Snippet;
+    actions?: Snippet;
+  } = $props();
 </script>
 
 <section class="panel">
@@ -16,6 +24,7 @@
     <span class="spacer"></span>
     {#if actions}<span class="actions">{@render actions()}</span>{/if}
   </header>
+  {#if error}<p class="failure"><FailureNote message={error} /></p>{/if}
   <div class="body">{@render children()}</div>
 </section>
 
@@ -66,6 +75,9 @@
   .actions {
     display: flex;
     gap: 1ch;
+  }
+  .failure {
+    margin: 0 0 0.3rem;
   }
   .body {
     min-height: 0;

@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { get } from '../lib/api';
+  import { get, loadFailure } from '../lib/api';
+  import { createAttempt } from '../lib/attempt.svelte';
   import { live } from '../lib/live.svelte';
   import { shareOf } from '../lib/math';
   import { refreshEvery } from '../lib/refresh.svelte';
   import type { Overview } from '../lib/types';
+  import FailureNote from './FailureNote.svelte';
   import Stat from './Stat.svelte';
 
   const REFRESH_MS = 15000;
@@ -12,9 +14,13 @@
   let overview = $state<Overview | null>(null);
   let t_refreshed = $state('');
 
-  async function refresh(): Promise<void> {
-    overview = await get<Overview>('overview');
-    t_refreshed = new Date().toLocaleTimeString('en-US', { hour12: false });
+  const loading = createAttempt(loadFailure);
+
+  function refresh(): Promise<boolean> {
+    return loading.run(async () => {
+      overview = await get<Overview>('overview');
+      t_refreshed = new Date().toLocaleTimeString('en-US', { hour12: false });
+    });
   }
 
   function count(value: number): string {
@@ -50,6 +56,7 @@
     </span>
   {/if}
   {#if !live.connected}<span class="bad">disconnected</span>{/if}
+  <FailureNote message={loading.failure} />
   <span class="hint dim">1-7 switch view</span>
   <span class="dim">{t_refreshed}</span>
 </footer>

@@ -35,8 +35,14 @@
 </script>
 
 <div class="layout">
-  <MapPanel fares={shown} origins={origins.value} bind:kind bind:selectedOrigins />
-  <DestinationsPanel fares={shown} bind:continent bind:onlyBelowTypical />
+  <MapPanel
+    fares={shown}
+    origins={origins.value}
+    error={origins.error}
+    bind:kind
+    bind:selectedOrigins
+  />
+  <DestinationsPanel fares={shown} error={fares.error} bind:continent bind:onlyBelowTypical />
 </div>
 
 <style>

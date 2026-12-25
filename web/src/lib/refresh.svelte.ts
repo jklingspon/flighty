@@ -1,3 +1,4 @@
+import { loadFailure } from './api';
 import { trackPulse, type Pulse } from './live.svelte';
 
 export function refreshEvery(intervalMs: number, task: () => void): () => void {
@@ -10,14 +11,24 @@ export function refreshEvery(intervalMs: number, task: () => void): () => void {
 
 export function createQuery<T>(initial: T, fetchLatest: () => Promise<T>, refetchOn?: Pulse) {
   let value = $state(initial);
+  let error = $state('');
   let requestsSent = 0;
+
+  function accept(fetched: T): void {
+    value = fetched;
+    error = '';
+  }
 
   async function refresh(): Promise<void> {
     requestsSent += 1;
     const request = requestsSent;
-    const fetched = await fetchLatest();
-    const isLatest = request === requestsSent;
-    if (isLatest) value = fetched;
+    const isLatest = () => request === requestsSent;
+    try {
+      const fetched = await fetchLatest();
+      if (isLatest()) accept(fetched);
+    } catch (failure) {
+      if (isLatest()) error = loadFailure(failure);
+    }
   }
 
   $effect(() => {
@@ -28,6 +39,9 @@ export function createQuery<T>(initial: T, fetchLatest: () => Promise<T>, refetc
   return {
     get value() {
       return value;
+    },
+    get error() {
+      return error;
     },
     refresh,
   };

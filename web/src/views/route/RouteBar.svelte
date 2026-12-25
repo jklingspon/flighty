@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FailureNote from '../../components/FailureNote.svelte';
   import { go } from '../../lib/router.svelte';
   import type { RouteData } from '../../lib/types';
 
@@ -7,12 +8,14 @@
     destination,
     data,
     message,
+    failure,
     onsweep,
   }: {
     origin: string;
     destination: string;
     data: RouteData | null;
     message: string;
+    failure: string;
     onsweep: () => void;
   } = $props();
 
@@ -56,6 +59,7 @@
       <span class="dim">{data.sweep.queued} searches pending</span>
     {/if}
     <span class="dim" role="status">{message}</span>
+    <FailureNote message={failure} />
   {/if}
 </form>
 

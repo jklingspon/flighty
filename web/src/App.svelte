@@ -59,7 +59,9 @@
     {:else if route.view === 'radar'}
       <Radar />
     {:else if route.view === 'route'}
-      <RouteView origin={route.args[0] ?? ''} destination={route.args[1] ?? ''} />
+      {#key route.args.join('/')}
+        <RouteView origin={route.args[0] ?? ''} destination={route.args[1] ?? ''} />
+      {/key}
     {:else if route.view === 'chains'}
       <Chains />
     {:else if route.view === 'skiplag'}
@@ -103,7 +105,6 @@
   nav a:hover,
   nav a:focus-visible {
     color: var(--accent);
-    outline: none;
   }
   nav a.active {
     padding: 0 1ch;

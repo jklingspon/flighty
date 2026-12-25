@@ -2,6 +2,7 @@
   import Choice from '../../components/Choice.svelte';
   import Panel from '../../components/Panel.svelte';
   import SortHeaderRow from '../../components/SortHeaderRow.svelte';
+  import { createAttempt } from '../../lib/attempt.svelte';
   import { discount } from '../../lib/scoring';
   import { createSort, type Column } from '../../lib/sort.svelte';
   import type { RadarFare } from '../../lib/types';
@@ -35,23 +36,30 @@
 
   let {
     fares,
+    error,
     continent = $bindable(),
     onlyBelowTypical = $bindable(),
   }: {
     fares: RadarFare[];
+    error: string;
     continent: string | null;
     onlyBelowTypical: boolean;
   } = $props();
 
+  const checking = createAttempt();
   const sort = createSort(Z_COLUMN);
   const ranked = $derived(sort.apply(fares));
 </script>
 
-<Panel title="destinations" note="{ranked.length} priced">
+<Panel title="destinations" note="{ranked.length} priced" error={error || checking.failure}>
   {#snippet actions()}
-    <Choice options={TYPICAL_OPTIONS} bind:selected={onlyBelowTypical} />
+    <Choice
+      label="price against typical"
+      options={TYPICAL_OPTIONS}
+      bind:selected={onlyBelowTypical}
+    />
     <span class="divider"></span>
-    <Choice options={CONTINENT_OPTIONS} bind:selected={continent} />
+    <Choice label="continent" options={CONTINENT_OPTIONS} bind:selected={continent} />
   {/snippet}
   <table>
     <thead>
@@ -59,7 +67,7 @@
     </thead>
     <tbody>
       {#each ranked as fare (fare.destination)}
-        <DestinationRow {fare} />
+        <DestinationRow {fare} {checking} />
       {:else}
         <tr>
           <td colspan="14" class="dim">

@@ -26,7 +26,7 @@
   }
 </script>
 
-<Panel title="price collapses" note={sweepNote}>
+<Panel title="price collapses" note={sweepNote} error={sweep.error}>
   {#each sweep.value.hits as hit (hit.id)}
     <FeedEntry price={hit.price} tone="bad">
       <ExternalLink href={hit.link}>

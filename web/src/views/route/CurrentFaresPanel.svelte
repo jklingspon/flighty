@@ -4,6 +4,7 @@
   import ExternalLink from '../../components/ExternalLink.svelte';
   import Panel from '../../components/Panel.svelte';
   import SortHeaderRow from '../../components/SortHeaderRow.svelte';
+  import { createAttempt } from '../../lib/attempt.svelte';
   import {
     age,
     cabinLabel,
@@ -38,6 +39,7 @@
     onqueued,
   }: { roundTrips: Fare[]; oneWays: Fare[]; onqueued: () => void } = $props();
 
+  const checking = createAttempt();
   const sort = createSort(PRICE_COLUMN);
   const fares = $derived(sort.apply([...cheapest(roundTrips), ...cheapest(oneWays)]));
 
@@ -58,6 +60,7 @@
 <Panel
   title="cheapest current fares"
   note="source and age of each price, with a live re-check on request"
+  error={checking.failure}
 >
   <table>
     <thead>
@@ -76,7 +79,7 @@
           <td class="dim flight">{flightSummary(fare)}</td>
           <td class="num dim">{age(fare.last_seen)} {provenance(fare)}</td>
           <td><ExternalLink href={fare.link}>book</ExternalLink></td>
-          <td><CheckFareButton {fare} {onqueued} /></td>
+          <td><CheckFareButton {fare} {checking} {onqueued} /></td>
         </tr>
       {/each}
     </tbody>

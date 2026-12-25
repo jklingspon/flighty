@@ -54,6 +54,7 @@
 <Panel
   title="best now by group"
   note="complete trips, out and back, with one total and a booking link for every ticket"
+  error={bestNow.error}
 >
   <div class="scroll">
     <table>

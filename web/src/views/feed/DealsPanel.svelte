@@ -58,11 +58,12 @@
 <Panel
   title="deals"
   note="{shown.length} shown, scored against the cheapest typical price among your airports"
+  error={deals.error}
 >
   {#snippet actions()}
-    <Choice options={STATE_OPTIONS} bind:selected={stateFilter} />
+    <Choice label="deal state" options={STATE_OPTIONS} bind:selected={stateFilter} />
     <span class="divider"></span>
-    <Choice options={KIND_OPTIONS} bind:selected={kindFilter} />
+    <Choice label="trip kind" options={KIND_OPTIONS} bind:selected={kindFilter} />
   {/snippet}
   <table>
     <thead>

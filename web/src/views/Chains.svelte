@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { errorMessage, get, send } from '../lib/api';
+  import { get, loadFailure, send } from '../lib/api';
+  import { createAttempt } from '../lib/attempt.svelte';
   import { isoDaysFromNow } from '../lib/dates';
   import { isEnabledOrigin } from '../lib/groups';
   import { trackPulse } from '../lib/live.svelte';
@@ -24,29 +25,34 @@
   let solution = $state<ChainSolution | null>(null);
   let message = $state('');
 
-  async function loadHome(): Promise<void> {
-    const groups = await get<Group[]>('groups');
-    const firstOrigin = groups.find(isEnabledOrigin);
-    plan.home = firstOrigin?.spec ?? FALLBACK_HOME;
+  const loading = createAttempt(loadFailure);
+  const solving = createAttempt();
+  const failure = $derived(loading.failure || solving.failure);
+
+  function loadHome(): Promise<boolean> {
+    return loading.run(async () => {
+      const groups = await get<Group[]>('groups');
+      const firstOrigin = groups.find(isEnabledOrigin);
+      plan.home = firstOrigin?.spec ?? FALLBACK_HOME;
+    });
   }
 
-  async function solve(): Promise<void> {
+  async function requestSolution(): Promise<void> {
+    solution = await send<ChainSolution>('POST', 'chains/solve', plan);
+  }
+
+  function solve(): Promise<boolean> {
     message = '';
-    try {
-      solution = await send<ChainSolution>('POST', 'chains/solve', plan);
-    } catch (error) {
-      message = errorMessage(error);
-    }
+    return solving.run(requestSolution);
   }
 
-  async function scan(): Promise<void> {
-    try {
+  function scan(): Promise<boolean> {
+    message = '';
+    return solving.run(async () => {
       const result = await send<{ queued: number }>('POST', 'chains/scan', plan);
-      await solve();
-      message ||= `${result.queued} one-way searches queued`;
-    } catch (error) {
-      message = errorMessage(error);
-    }
+      await requestSolution();
+      message = `${result.queued} one-way searches queued`;
+    });
   }
 
   function hasPendingSearches(): boolean {
@@ -62,7 +68,7 @@
 </script>
 
 <div class="layout">
-  <ChainBuilderPanel bind:plan {message} onsolve={solve} onscan={scan} />
+  <ChainBuilderPanel bind:plan {message} {failure} onsolve={solve} onscan={scan} />
   <ItinerariesPanel {solution} />
 </div>
 

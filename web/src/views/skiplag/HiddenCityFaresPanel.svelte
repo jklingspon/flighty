@@ -35,7 +35,11 @@
   }
 </script>
 
-<Panel title="hidden-city fares" note="one-way tickets where you leave at the layover">
+<Panel
+  title="hidden-city fares"
+  note="one-way tickets where you leave at the layover"
+  error={fares.error}
+>
   <table>
     <thead>
       <SortHeaderRow {sort} columns={COLUMNS} actionColumns={1} />

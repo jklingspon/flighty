@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FailureNote from '../../components/FailureNote.svelte';
   import HeaderRow from '../../components/HeaderRow.svelte';
   import Panel from '../../components/Panel.svelte';
   import type { ChainPlan } from '../../lib/types';
@@ -9,9 +10,16 @@
   let {
     plan = $bindable(),
     message,
+    failure,
     onsolve,
     onscan,
-  }: { plan: ChainPlan; message: string; onsolve: () => void; onscan: () => void } = $props();
+  }: {
+    plan: ChainPlan;
+    message: string;
+    failure: string;
+    onsolve: () => void;
+    onscan: () => void;
+  } = $props();
 
   function addStop(): void {
     plan.stops = [...plan.stops, { ...NEW_STOP }];
@@ -61,6 +69,7 @@
       <button class="active" onclick={onsolve}>solve</button>
       <button class="warn" onclick={onscan}>scan missing legs</button>
       <span class="notice" role="status">{message}</span>
+      <FailureNote message={failure} />
     </div>
     <p class="dim">
       The solver uses one-way fares already stored. Scan missing legs queues a search for every leg
