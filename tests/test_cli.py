@@ -5,6 +5,8 @@ from datetime import date
 import pytest
 
 from flighty import cli, clock
+from flighty.alerts.alerter import ChannelCheck
+from flighty.db.rows import VerdictRate
 from flighty.learn.model import TrainingReport
 from flighty.providers import Findings, ProviderBlockedError, ProviderError, Quote
 from stored import store_fare, store_row
@@ -210,6 +212,42 @@ def test_scan_once_prints_the_most_underpriced_fares_first(app, run):
         "SAN-CDG 2099-03-01 to 2099-03-09: 420, z -2.25",
         "SAN-NRT 2099-03-01: 700, z -0.50",
     ]
+
+
+def tested_channels(app, monkeypatch, *checks: ChannelCheck) -> None:
+    def send_test_messages() -> list[ChannelCheck]:
+        return list(checks)
+
+    monkeypatch.setattr(app.alerter, "send_test_messages", send_test_messages)
+
+
+def test_alert_test_prints_what_each_channel_did_with_its_message(app, run, monkeypatch):
+    tested_channels(app, monkeypatch, ChannelCheck("discord", True), ChannelCheck("ntfy", False))
+    assert run("alert-test") == ["ok   discord: delivered", "skip ntfy: not configured"]
+
+
+def test_alert_test_exits_with_an_error_when_a_configured_channel_fails(
+    app, run, monkeypatch, capsys
+):
+    refused = ChannelCheck("ntfy", True, "ntfy answered 403")
+    tested_channels(app, monkeypatch, ChannelCheck("discord", True), refused)
+    with pytest.raises(SystemExit) as stopped:
+        run("alert-test")
+    assert stopped.value.code == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "ok   discord: delivered",
+        "FAIL ntfy: ntfy answered 403",
+    ]
+
+
+def test_report_prints_the_measurements_of_the_days_asked_for(app, run, monkeypatch):
+    def lines(reported_app, days: int) -> list[str]:
+        assert reported_app is app
+        return [f"measured over {days} days"]
+
+    monkeypatch.setattr(cli, "report_lines", lines)
+    assert run("report") == ["measured over 30 days"]
+    assert run("report", "--days", "7") == ["measured over 7 days"]
 
 
 def test_train_says_when_there_is_too_little_to_learn_from(run):

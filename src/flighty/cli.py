@@ -6,6 +6,9 @@ from collections.abc import Callable
 from functools import partial
 
 from flighty.api.server import run_server
+from flighty.alerts.alerter import ChannelCheck
+from flighty.analysis.deal_outcomes import WINDOW_DAYS
+from flighty.analysis.report import report_lines
 from flighty.app import App, build_app
 from flighty.clock import days_from_today
 from flighty.config import load_env
@@ -32,6 +35,8 @@ def main() -> None:
         "train": _train,
     }
     commands[arguments.command](build_app(load_env()))
+        "alert-test": _alert_test,
+        "report": partial(_report, days=arguments.days),
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -42,7 +47,10 @@ def _parser() -> argparse.ArgumentParser:
     scan_once = commands.add_parser("scan-once", help="run a few scan arms and print the outcome")
     scan_once.add_argument("--probes", type=int, default=6)
     commands.add_parser("train", help="train the timing model now")
-    parser.set_defaults(probes=0)
+    commands.add_parser("alert-test", help="send a test message through each alert channel")
+    report = commands.add_parser("report", help="print false alarms, recall and refusals")
+    report.add_argument("--days", type=int, default=WINDOW_DAYS)
+    parser.set_defaults(probes=0, days=WINDOW_DAYS)
     return parser
 
 
@@ -110,6 +118,30 @@ def _train(app: App) -> None:
     print(f"{report.rows} rows, error {report.mae_model:.4f}, baseline {report.mae_baseline:.4f}")
 
 
+    for rate in calibrate_latest(app):
+        print(f"{rate.verdict}: {rate.drops} of {rate.signals} backtested fares dropped")
+
+
+def _alert_test(app: App) -> None:
+    """Exits with 1 when a configured channel did not take its test message."""
+    checks = app.alerter.send_test_messages()
+    for check in checks:
+        print(_channel_line(check))
+    if any(check.failure for check in checks):
+        sys.exit(1)
+
+
+def _channel_line(check: ChannelCheck) -> str:
+    if not check.configured:
+        return f"skip {check.channel}: not configured"
+    if check.failure:
+        return f"FAIL {check.channel}: {check.failure}"
+    return f"ok   {check.channel}: delivered"
+
+
+def _report(app: App, days: int) -> None:
+    for line in report_lines(app, days):
+        print(line)
 def _first_origin(app: App) -> str:
     groups = load_groups(app.db, app.index, role="origin")
     return groups[0].airports[0] if groups else DEFAULT_ORIGIN

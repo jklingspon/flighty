@@ -67,6 +67,7 @@ class Deal(TableRow):
     alerted_at: int | None
     alerted_price: float | None
     discord_message_id: str | None
+    pushed_price: float | None
 
     @property
     def trip(self) -> Trip:

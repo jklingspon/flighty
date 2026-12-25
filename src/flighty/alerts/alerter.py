@@ -1,12 +1,15 @@
 """Decides which deals are announced and keeps Discord messages current."""
 
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 import httpx
 
 from flighty.alerts.discord import MAX_EMBEDS_PER_MESSAGE, DiscordWebhook, Embed, deal_embed
-from flighty.alerts.push import push
+from flighty.alerts.push import deliver, push
 from flighty.alerts.rules import Match
 from flighty.analysis.deals import SELECT_DEAL, load_deal
 from flighty.clock import SECONDS_PER_HOUR, now
@@ -27,6 +30,8 @@ MAX_TITLE_CHARS = 250
 TIP_COLOR = 0xFFB000
 COLLAPSE_COLOR = 0xF0685F
 RULE_COLOR = 0x12A5C2
+TEST_TITLE = "flighty test message"
+TEST_BODY = "A test of alert delivery, sent by the alert-test command. No fare was found."
 BOOKING_NOTE = (
     "A US ticket bought 7 or more days before departure can be cancelled free within 24 hours, "
     "so book first and decide after. Book direct with the airline."
@@ -35,6 +40,17 @@ CHEAPEST_RECENT_ALERT = (
     "SELECT MIN(alerted_price) FROM deal WHERE origin = :origin AND destination = :destination "
     "AND kind = :kind AND id != :id AND alerted_at >= :since"
 )
+
+STORE_PUSHED_PRICE = "UPDATE deal SET pushed_price = :price WHERE id = :id"
+
+
+@dataclass(frozen=True)
+class ChannelCheck:
+    """The outcome of one test message. A delivered one has no failure."""
+
+    channel: str
+    configured: bool
+    failure: str = ""
 
 
 class Alerter:
@@ -47,17 +63,25 @@ class Alerter:
         self._env_webhook = env_webhook
 
     def announce_urgent(self, deal_id: int) -> None:
+        """Posts a mistake fare to Discord and to the phone, each once per price."""
         deal = load_deal(self._db, deal_id)
-        if not deal or deal.tier != "mistake" or not self._should_alert(deal):
+        if not deal or deal.tier != "mistake" or not self._undercuts_recent_alerts(deal):
             return
-        self._send([deal])
-        route = f"{deal.origin} to {deal.destination}"
-        self._push(
-            f"Mistake fare {route} ${deal.price:.0f}",
-            f"{deal.cabin}, {_dates(deal.trip)}, usually about ${deal.expected:.0f}. "
-            f"{BOOKING_NOTE}",
-            search_link(deal.trip, self._currency()),
-        )
+        if not _repeats(deal.price, deal.alerted_price):
+            self._send([deal])
+        if not _repeats(deal.price, deal.pushed_price):
+            self._push_mistake(deal)
+
+    def send_test_messages(self) -> list[ChannelCheck]:
+        """Sends one marked test message through Discord and ntfy, where each is configured."""
+        hook = self._webhook()
+        topic_url = self._settings.get("alert.ntfy_url")
+        card = Embed(title=TEST_TITLE, description=TEST_BODY)
+        sends = {
+            "discord": partial(hook.post, [card]) if hook else None,
+            "ntfy": partial(deliver, topic_url, TEST_TITLE, TEST_BODY, "") if topic_url else None,
+        }
+        return [_checked(channel, send) for channel, send in sends.items()]
 
     def announce_silence(self, minutes: int) -> None:
         text = f"No Google request has succeeded for {minutes} minutes. Deals are being missed."
@@ -127,8 +151,19 @@ class Alerter:
         except httpx.HTTPError as error:
             logger.warning("discord edit failed: %s", error)
 
-    def _push(self, title: str, body: str, link: str) -> None:
-        push(self._settings.get("alert.ntfy_url"), title, body, link)
+    def _push(self, title: str, body: str, link: str) -> bool:
+        return push(self._settings.get("alert.ntfy_url"), title, body, link)
+
+    def _push_mistake(self, deal: Deal) -> None:
+        route = f"{deal.origin} to {deal.destination}"
+        delivered = self._push(
+            f"Mistake fare {route} ${deal.price:.0f}",
+            f"{deal.cabin}, {_dates(deal.trip)}, usually about ${deal.expected:.0f}. "
+            f"{BOOKING_NOTE}",
+            search_link(deal.trip, self._currency()),
+        )
+        if delivered:
+            self._db.execute(STORE_PUSHED_PRICE, {"price": deal.price, "id": deal.id})
 
     def _currency(self) -> str:
         return self._settings.get("currency")
@@ -146,8 +181,10 @@ class Alerter:
         )
 
     def _should_alert(self, deal: Deal) -> bool:
-        if deal.alerted_price and deal.price >= deal.alerted_price * REALERT_PRICE_RATIO:
-            return False
+        return not _repeats(deal.price, deal.alerted_price) and self._undercuts_recent_alerts(deal)
+
+    def _undercuts_recent_alerts(self, deal: Deal) -> bool:
+        """False while another deal of the route was announced lately at a similar price."""
         cooldown_s = self._settings.get("alert.route_cooldown_h") * SECONDS_PER_HOUR
         same_route = {
             "origin": deal.origin,
@@ -190,6 +227,20 @@ class Alerter:
     def _embeds(self, deals: list[Deal]) -> list[Embed]:
         currency = self._currency()
         return [deal_embed(deal, self._index, currency) for deal in deals]
+
+
+def _repeats(price: float, announced_price: float | None) -> bool:
+    return bool(announced_price) and price >= announced_price * REALERT_PRICE_RATIO
+
+
+def _checked(channel: str, send: Callable[[], object] | None) -> ChannelCheck:
+    if send is None:
+        return ChannelCheck(channel, configured=False)
+    try:
+        send()
+    except httpx.HTTPError as error:
+        return ChannelCheck(channel, configured=True, failure=str(error))
+    return ChannelCheck(channel, configured=True)
 
 
 def _dates(trip: Trip) -> str:

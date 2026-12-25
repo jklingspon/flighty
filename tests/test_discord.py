@@ -44,6 +44,7 @@ DEAL_DEFAULTS = {
     "alerted_at": None,
     "alerted_price": None,
     "discord_message_id": None,
+    "pushed_price": None,
 }
 
 

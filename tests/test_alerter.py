@@ -3,7 +3,13 @@ from typing import Any
 import httpx
 import pytest
 
-from flighty.alerts.alerter import BOOKING_NOTE, MAX_TITLE_CHARS, Alerter
+from flighty.alerts.alerter import (
+    BOOKING_NOTE,
+    MAX_TITLE_CHARS,
+    TEST_TITLE,
+    Alerter,
+    ChannelCheck,
+)
 from flighty.alerts.rules import Match, WatchRule
 from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.db import insert_into
@@ -61,11 +67,12 @@ class Outbox:
         self.edits = []
         self.pushes = []
         self.discord_is_down = False
+        self.ntfy_status = 200
 
     def post(self, url: str, **sent) -> httpx.Response:
         if url == NTFY:
             self.pushes.append(sent)
-            return httpx.Response(200, request=httpx.Request("POST", url))
+            return httpx.Response(self.ntfy_status, request=httpx.Request("POST", url))
         self._reach_discord()
         self.messages.append({"url": url, "embeds": sent["json"]["embeds"]})
         message = {"id": f"message-{len(self.messages)}"}
@@ -146,6 +153,71 @@ def test_a_mistake_fare_is_pushed_to_the_phone_with_its_usual_price(app, outbox)
     assert pushed["headers"]["Title"] == "Mistake fare SAN to NRT $120"
     assert pushed["content"].decode().startswith("economy, 2030-03-01, usually about $600.")
     assert pushed["headers"]["Click"].startswith(SEARCH_PAGE)
+
+
+def test_a_mistake_fare_is_pushed_once_while_discord_is_down(app, outbox):
+    deal_id = store_deal(app, tier="mistake", price=120.0)
+    outbox.discord_is_down = True
+    app.alerter.announce_urgent(deal_id)
+    app.alerter.announce_urgent(deal_id)
+    outbox.discord_is_down = False
+    app.alerter.announce_urgent(deal_id)
+    app.alerter.announce_urgent(deal_id)
+    assert len(outbox.pushes) == 1
+    assert len(outbox.messages) == 1
+
+
+def test_a_refused_push_is_tried_again_without_a_second_discord_message(app, outbox):
+    deal_id = store_deal(app, tier="mistake", price=120.0)
+    outbox.ntfy_status = 503
+    app.alerter.announce_urgent(deal_id)
+    outbox.ntfy_status = 200
+    app.alerter.announce_urgent(deal_id)
+    app.alerter.announce_urgent(deal_id)
+    assert len(outbox.pushes) == 2
+    assert len(outbox.messages) == 1
+
+
+def test_a_mistake_fare_is_pushed_again_after_a_clear_price_drop(app, outbox):
+    deal_id = store_deal(app, tier="mistake", price=120.0)
+    app.alerter.announce_urgent(deal_id)
+    app.db.execute("UPDATE deal SET price = 115.0 WHERE id = ?", (deal_id,))
+    app.alerter.announce_urgent(deal_id)
+    app.db.execute("UPDATE deal SET price = 90.0 WHERE id = ?", (deal_id,))
+    app.alerter.announce_urgent(deal_id)
+    titles = [pushed["headers"]["Title"] for pushed in outbox.pushes]
+    assert titles == ["Mistake fare SAN to NRT $120", "Mistake fare SAN to NRT $90"]
+
+
+def test_a_mistake_on_a_route_announced_lately_at_a_similar_price_stays_quiet(app, outbox):
+    store_deal(app, state="expired", alerted_at=now(), alerted_price=125.0)
+    deal_id = store_deal(app, tier="mistake", price=120.0)
+    app.alerter.announce_urgent(deal_id)
+    assert outbox.messages == []
+    assert outbox.pushes == []
+
+
+def test_a_test_message_goes_through_each_configured_channel(app, outbox):
+    checks = app.alerter.send_test_messages()
+    assert checks == [ChannelCheck("discord", True), ChannelCheck("ntfy", True)]
+    assert outbox.messages[0]["embeds"][0]["title"] == TEST_TITLE
+    assert outbox.pushes[0]["headers"]["Title"] == TEST_TITLE
+
+
+def test_a_test_message_reports_why_a_channel_did_not_take_it(app, outbox):
+    outbox.discord_is_down = True
+    outbox.ntfy_status = 403
+    discord, ntfy = app.alerter.send_test_messages()
+    assert discord.failure == "discord is unreachable"
+    assert "403" in ntfy.failure
+
+
+def test_a_channel_without_an_address_is_not_tested(app, outbox):
+    app.settings.update({"alert.discord_webhook_url": "", "alert.ntfy_url": ""})
+    checks = app.alerter.send_test_messages()
+    assert checks == [ChannelCheck("discord", False), ChannelCheck("ntfy", False)]
+    assert outbox.messages == []
+    assert outbox.pushes == []
 
 
 def test_an_unknown_deal_announces_nothing(app, outbox):

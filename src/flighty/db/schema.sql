@@ -117,7 +117,8 @@ CREATE TABLE IF NOT EXISTS deal (
     expired_price REAL,
     alerted_at INTEGER,
     alerted_price REAL,
-    discord_message_id TEXT
+    discord_message_id TEXT,
+    pushed_price REAL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS deal_active ON deal (origin, destination, kind)
     WHERE state != 'expired';
