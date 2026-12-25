@@ -91,7 +91,9 @@ that the fare sources see.
 | `flighty serve` | Runs the scanner and the web interface. |
 | `flighty doctor` | Sends one live request to each fare source and prints the cheapest quote from each. |
 | `flighty scan-once --probes N` | Runs N scan requests (6 by default) and prints the best-scored fares. |
-| `flighty train` | Trains the timing model now. |
+| `flighty train` | Trains the timing model now and backtests its drop estimate. |
+| `flighty alert-test` | Sends one marked test message through each alert channel and prints the result per channel. Exits 1 when a configured channel fails. |
+| `flighty report --days N` | Prints deal outcomes, recall causes and Explore refusals over N days. |
 
 Each command is run as `uv run --env-file .env flighty <command>`.
 
@@ -116,6 +118,7 @@ Each command is run as `uv run --env-file .env flighty <command>`.
 | `data/flighty.sqlite` | All state. SQLite in WAL mode. |
 | `data/ref/` | Cached airport list. |
 | `data/models/` | Trained timing models. |
+| `data/backup-YYYY-MM-DD-flighty.sqlite` | Daily copy of the database. The three newest are kept. |
 | `.env` | Environment variables. Never commit it. |
 
 Moving flighty to another host means copying the data directory and `.env`.
@@ -198,7 +201,9 @@ comma-separated list of airport codes, cities, countries or continents, for exam
 
 Health of each fare source, accuracy of each source against live searches, recent requests, the
 scheduler's most productive slices, the state of the timing model, and the recall table (see
-PUBLISHED DEALS).
+PUBLISHED DEALS). The deal outcomes pane counts, per tier and source, the deals opened in the last
+30 days, those a later live search confirmed and those that expired unconfirmed. The share that
+expired unconfirmed is the false alarm rate.
 
 ## DATA SOURCES
 
@@ -267,9 +272,14 @@ quickly therefore finds it sooner than a dense sweep that repeats slowly.
 
 A slot is an origin (`sentinel.origins`), one of six world regions and a cabin (economy or
 business). Two origins make 24 slots. The sentinel sends one Explore request per slot for a random
-date inside the travel horizon, and the slot that has waited longest runs next. Two of every three
-Explore requests go to the sentinel. A full cycle takes 20 minutes to an hour because Explore
-refuses many requests.
+date inside the travel horizon. The next slot is the one with the largest product of age since its
+last answered sweep and the weight of your destination groups in its region. A slot refused within
+the last 5 minutes is passed over. Two of every three Explore requests go to the sentinel. A full
+cycle takes 20 minutes to an hour because Explore refuses many requests.
+
+Refusals come in runs. After the second refusal in a row the spacing between Explore requests
+grows by half, up to three times the base interval, and it halves again after each answer. An
+explicit block by a source doubles a separate pause from 1 minute up to 1 hour.
 
 A price is flagged as a collapse in two cases.
 
@@ -302,6 +312,10 @@ named one of your origins and one of your destinations, with one of three outcom
 | found first | flighty had a deal or a collapse for the destination before the post. |
 | found after the post | flighty found one later. The delay is shown. |
 | missed | Nothing was detected within 2 days of the post. |
+
+Each deal that was found late or missed carries a cause. The cause names the sweep slot that
+would have covered the trip, how long before the post that slot last ran, and the price and score
+when the fare was seen and judged to be no deal.
 
 ## WATCH RULES
 
@@ -363,6 +377,10 @@ with the estimated chance of a 10% drop within 14 days. The System view reports 
 on held-out recent data beside the error of the route median alone. A model that does worse than
 the median is withheld.
 
+After each training a backtest refits the model on prices older than 30 days and judges every
+later price point. The Route view shows the result beside the estimate, as the share of fares
+with the same signal that fell 10% within 14 days.
+
 ## SCHEDULING
 
 The scanner divides the search space into slices. A slice is an origin, a destination or region, a
@@ -396,6 +414,8 @@ Mistake fares, collapses and published mistake fares also go to a phone through
 [ntfy](https://ntfy.sh). Subscribe to a topic name that is hard to guess in the ntfy app and store
 its address in `alert.ntfy_url`, for example `https://ntfy.sh/<topic>`. The messages are sent at
 the highest priority.
+
+`flighty alert-test` sends a test message through both channels.
 
 A watchdog checks every minute for the last successful Google request. When none has succeeded
 for 15 minutes (`alert.silence_after_min`) it sends one notice, and it arms again once Google
@@ -468,6 +488,7 @@ of every request and response is served at `/api/openapi.json`.
 | `POST /api/fare/check` | Queues a live check of one fare. |
 | `POST /api/chains/solve`, `POST /api/chains/scan` | Solves a chain, queues its searches. |
 | `GET /api/events` | Server-sent events for live updates. |
+| `GET /api/health` | Seconds since each scanner lane last made progress. Answers 503 once a lane has been quiet for 15 minutes. |
 
 ## ARCHITECTURE
 
