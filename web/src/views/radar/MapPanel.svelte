@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ButtonGroup from '../../components/ButtonGroup.svelte';
   import Choice from '../../components/Choice.svelte';
   import Panel from '../../components/Panel.svelte';
   import WorldMap from '../../components/WorldMap.svelte';
@@ -13,11 +14,13 @@
   let {
     fares,
     origins,
+    error,
     kind = $bindable(),
     selectedOrigins = $bindable(),
   }: {
     fares: RadarFare[];
     origins: Airport[];
+    error: string;
     kind: TripKind;
     selectedOrigins: string[];
   } = $props();
@@ -29,19 +32,21 @@
   }
 </script>
 
-<Panel title="map">
+<Panel title="map" {error}>
   {#snippet actions()}
-    <Choice options={KIND_OPTIONS} bind:selected={kind} />
+    <Choice label="trip kind" options={KIND_OPTIONS} bind:selected={kind} />
     <span class="divider"></span>
-    {#each origins as origin (origin.iata)}
-      <button
-        class={{ active: selectedOrigins.includes(origin.iata) }}
-        aria-pressed={selectedOrigins.includes(origin.iata)}
-        onclick={() => toggleOrigin(origin.iata)}
-      >
-        {origin.iata}
-      </button>
-    {/each}
+    <ButtonGroup label="origins">
+      {#each origins as origin (origin.iata)}
+        <button
+          class={{ active: selectedOrigins.includes(origin.iata) }}
+          aria-pressed={selectedOrigins.includes(origin.iata)}
+          onclick={() => toggleOrigin(origin.iata)}
+        >
+          {origin.iata}
+        </button>
+      {/each}
+    </ButtonGroup>
   {/snippet}
   <WorldMap {fares} {origins} />
 </Panel>

@@ -67,6 +67,12 @@ a:hover {
   text-decoration: underline solid currentColor;
 }
 
+a:focus-visible,
+button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
 button,
 input,
 select {
@@ -120,7 +126,6 @@ button::after {
 button:hover,
 button:focus-visible {
   color: var(--accent);
-  outline: none;
 }
 
 button.active {

@@ -23,4 +23,7 @@
   button:hover {
     color: var(--ink);
   }
+  button:focus-visible {
+    outline-offset: -1px;
+  }
 </style>
