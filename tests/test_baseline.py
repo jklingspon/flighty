@@ -42,8 +42,8 @@ def remember_routes_on_the_true_line(app, routes: int) -> None:
 
 
 def test_route_statistics_are_the_median_spread_and_lowest_of_recent_prices(app):
-    for price in (400.0, 500.0, 800.0):
-        observe(app, price)
+    for days_ago, price in enumerate((400.0, 500.0, 800.0)):
+        observe(app, price, days_ago=days_ago)
     refresh_route_stats(app.db, [TOKYO_ONE_WAY])
     stat = route_stats(app.db, [TOKYO_ONE_WAY])[TOKYO_ONE_WAY]
     assert (stat.n, stat.min_price) == (3, 400.0)
@@ -51,9 +51,18 @@ def test_route_statistics_are_the_median_spread_and_lowest_of_recent_prices(app)
     assert math.isclose(stat.mad_log, math.log(500.0 / 400.0))
 
 
-def test_an_even_number_of_prices_has_the_mean_of_the_middle_two_as_median(app):
-    for price in (400.0, 500.0, 600.0, 900.0):
+def test_a_trip_seen_many_times_in_a_day_counts_once_at_its_lowest(app):
+    for price in (400.0, 390.0, 395.0):
         observe(app, price)
+    refresh_route_stats(app.db, [TOKYO_ONE_WAY])
+    stat = route_stats(app.db, [TOKYO_ONE_WAY])[TOKYO_ONE_WAY]
+    assert stat.n == 1
+    assert math.isclose(stat.median_log, math.log(390.0))
+
+
+def test_an_even_number_of_prices_has_the_mean_of_the_middle_two_as_median(app):
+    for days_ago, price in enumerate((400.0, 500.0, 600.0, 900.0)):
+        observe(app, price, days_ago=days_ago)
     refresh_route_stats(app.db, [TOKYO_ONE_WAY])
     stat = route_stats(app.db, [TOKYO_ONE_WAY])[TOKYO_ONE_WAY]
     assert math.isclose(stat.median_log, (math.log(500.0) + math.log(600.0)) / 2)

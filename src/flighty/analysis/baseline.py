@@ -1,6 +1,7 @@
 """Expected price per route: route history shrunk toward a distance prior.
 
-A fare from one home airport is scored against the lowest expectation among all home airports.
+A fare from one home airport is scored against the lowest expectation among the home airports
+whose own prices are known.
 """
 
 import math
@@ -64,6 +65,11 @@ class Expectation(NamedTuple):
     mean: float
     sigma: float
     history: int
+
+    @property
+    def is_known(self) -> bool:
+        """False when the route has too few prices and rests on its distance."""
+        return self.history >= MIN_OBSERVATIONS_PER_ROUTE
 
     def score(self, price: float) -> Score:
         z = (math.log(price) - self.mean) / self.sigma
@@ -176,22 +182,28 @@ def _centred_on_cheapest(
 ) -> Expectation:
     if same_trip_from_home is None:
         return own[route]
-    cheapest_mean = min(own[alternative].mean for alternative in same_trip_from_home)
+    known = [own[same_trip] for same_trip in same_trip_from_home if own[same_trip].is_known]
+    cheapest_mean = min((expectation.mean for expectation in known), default=own[route].mean)
     return own[route]._replace(mean=cheapest_mean)
 
 
 def _recent_prices(db: Database, routes: Collection[Route]) -> dict[Route, list[float]]:
-    """Leaves out the horizon source, whose cheapest dates would pull every median down."""
+    """The lowest price per trip and day, so a trip watched closely does not outweigh the rest.
+
+    The cheapest dates of a horizon sweep are left out, since they would lower every median.
+    """
     if not routes:
         return {}
     since = now() - HISTORY_DAYS * SECONDS_PER_DAY
     rows = db.query(
         f"WITH wanted(origin, destination, kind) AS (VALUES {value_rows(routes)}) "
-        "SELECT wanted.origin, wanted.destination, wanted.kind, observation.price "
+        "SELECT wanted.origin, wanted.destination, wanted.kind, MIN(observation.price) "
         "FROM wanted JOIN observation ON observation.origin = wanted.origin "
         "AND observation.destination = wanted.destination AND observation.seen_at >= ? "
-        f"WHERE {KIND_SQL} = wanted.kind AND observation.source != ?",
-        (*chain.from_iterable(routes), since, HORIZON_SOURCE),
+        f"WHERE {KIND_SQL} = wanted.kind AND observation.source != ? "
+        "GROUP BY wanted.origin, wanted.destination, wanted.kind, observation.depart_date, "
+        "observation.return_date, observation.seen_at / ?",
+        (*chain.from_iterable(routes), since, HORIZON_SOURCE, SECONDS_PER_DAY),
     )
     prices: dict[Route, list[float]] = {}
     for origin, destination, kind, price in rows:

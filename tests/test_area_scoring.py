@@ -38,6 +38,15 @@ def test_the_spread_stays_that_of_the_fare_s_own_route(app):
     assert steady.z < volatile.z < 0
 
 
+def test_a_home_airport_without_prices_of_its_own_does_not_set_the_typical_price(app):
+    seed_default_groups(app.db)
+    remember_typical_price(app, "SAN", TOKYO_FROM_SAN_USD)
+    from_san = app.scorer.score("SAN", "NRT", "rt", 918.0)
+    from_lax = app.scorer.score("LAX", "NRT", "rt", 918.0)
+    assert from_san.expected > 1400
+    assert math.isclose(from_lax.expected, from_san.expected)
+
+
 def test_an_airport_outside_the_home_groups_is_scored_on_its_own_route(app):
     seed_default_groups(app.db)
     remember_typical_price(app, "LAX", TOKYO_FROM_LAX_USD)
