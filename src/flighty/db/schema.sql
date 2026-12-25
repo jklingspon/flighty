@@ -124,6 +124,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS deal_active ON deal (origin, destination, kind
     WHERE state != 'expired';
 CREATE INDEX IF NOT EXISTS deal_state ON deal (state, next_verify_at);
 CREATE INDEX IF NOT EXISTS deal_route_alerted ON deal (origin, destination, kind, alerted_at);
+CREATE INDEX IF NOT EXISTS deal_created ON deal (created_at);
 
 CREATE TABLE IF NOT EXISTS skiplag (
     id INTEGER PRIMARY KEY,
@@ -263,6 +264,17 @@ CREATE TABLE IF NOT EXISTS tip (
     first_seen INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS recall_cause (
+    tip_id INTEGER PRIMARY KEY,
+    trip TEXT NOT NULL,
+    cover TEXT NOT NULL,
+    cover_age_s INTEGER,
+    seen_price REAL,
+    seen_z REAL,
+    cause TEXT NOT NULL,
+    judged_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sentinel_price (
     origin TEXT NOT NULL,
     destination TEXT NOT NULL,
@@ -301,6 +313,8 @@ CREATE TABLE IF NOT EXISTS hunt_cell (
     price REAL,
     origin TEXT NOT NULL DEFAULT '',
     destination TEXT NOT NULL DEFAULT '',
+    t_depart TEXT NOT NULL DEFAULT '',
+    flight_numbers TEXT NOT NULL DEFAULT '',
     searched_at INTEGER NOT NULL,
     PRIMARY KEY (rule_id, depart_date, return_date)
 );
@@ -314,10 +328,10 @@ CREATE TABLE IF NOT EXISTS split_part (
     price REAL,
     origin TEXT NOT NULL DEFAULT '',
     destination TEXT NOT NULL DEFAULT '',
-    t_depart TEXT NOT NULL DEFAULT '',
-    flight_numbers TEXT NOT NULL DEFAULT '',
     part_depart TEXT NOT NULL DEFAULT '',
     part_return TEXT NOT NULL DEFAULT '',
+    t_depart TEXT NOT NULL DEFAULT '',
+    flight_numbers TEXT NOT NULL DEFAULT '',
     searched_at INTEGER NOT NULL,
     PRIMARY KEY (rule_id, depart_date, return_date, plan, part)
 );
@@ -329,10 +343,10 @@ CREATE TABLE IF NOT EXISTS hidden_trip (
     back_origin TEXT NOT NULL DEFAULT '',
     back_destination TEXT NOT NULL DEFAULT '',
     back_carrier TEXT,
+    back_t_depart TEXT NOT NULL DEFAULT '',
+    back_flight_numbers TEXT NOT NULL DEFAULT '',
     round_trip_price REAL,
     searched_at INTEGER NOT NULL,
-    t_depart TEXT NOT NULL DEFAULT '',
-    flight_numbers TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (skiplag_id, nights)
 );
 
@@ -344,8 +358,6 @@ CREATE TABLE IF NOT EXISTS flight (
     return_date TEXT NOT NULL DEFAULT '',
     flight_numbers TEXT NOT NULL,
     cabin TEXT NOT NULL DEFAULT 'economy',
-    back_t_depart TEXT NOT NULL DEFAULT '',
-    back_flight_numbers TEXT NOT NULL DEFAULT '',
     t_depart TEXT NOT NULL DEFAULT '',
     link TEXT NOT NULL DEFAULT '',
     carrier TEXT,
@@ -387,14 +399,6 @@ CREATE TABLE IF NOT EXISTS feed_state (
     checked_at INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS model_run (
-    id INTEGER PRIMARY KEY,
-    trained_at INTEGER NOT NULL,
-    rows INTEGER NOT NULL,
-    mae_model REAL NOT NULL,
-    mae_baseline REAL NOT NULL,
-    path TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS drop_calibration (
     run_id INTEGER NOT NULL,
     verdict TEXT NOT NULL,
@@ -403,3 +407,11 @@ CREATE TABLE IF NOT EXISTS drop_calibration (
     PRIMARY KEY (run_id, verdict)
 );
 
+CREATE TABLE IF NOT EXISTS model_run (
+    id INTEGER PRIMARY KEY,
+    trained_at INTEGER NOT NULL,
+    rows INTEGER NOT NULL,
+    mae_model REAL NOT NULL,
+    mae_baseline REAL NOT NULL,
+    path TEXT NOT NULL
+);

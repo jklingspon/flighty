@@ -8,14 +8,23 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from flighty.analysis.audit import MatchRate
+from flighty.analysis.deal_outcomes import DealOutcomes
 from flighty.analysis.recall import RecallRow
 from flighty.analysis.trip_length import LengthOption
 from flighty.api import schemas
 from flighty.api.server import ROUTERS
 from flighty.chain import planner
-from flighty.db.rows import ArmRecord, FittedPrior, LoggedProbe, ModelRun, StoredTip
+from flighty.db.rows import (
+    ArmRecord,
+    FittedPrior,
+    LoggedProbe,
+    ModelRun,
+    RecallCause,
+    StoredTip,
+)
 from flighty.learn import booking_window
 from flighty.scan.jobs import Progress
+from flighty.scan.scanner import LaneHealth
 from flighty.scan.split import PricedPart, SplitPlan
 from typescript_types import TypeScriptTypes
 
@@ -96,8 +105,10 @@ CONTRACT = [
     (ModelRun, "TimingModel", {"id", "path"}),
     (FittedPrior, "DistancePrior", {"intercept", "updated_at"}),
     (MatchRate, "SourceAudit", {"matched"}),
+    (DealOutcomes, "DealOutcomes", set()),
     (schemas.SystemData, "SystemData", set()),
     (RecallRow, "RecallRow", {"source", "mistake", "detected_at"}),
+    (RecallCause, "RecallRow.cause", set()),
     (schemas.Recall, "Recall", set()),
 ]
 ANSWERS_WITHOUT_A_TYPESCRIPT_TYPE = {
@@ -105,6 +116,8 @@ ANSWERS_WITHOUT_A_TYPESCRIPT_TYPE = {
     schemas.Resolution,
     schemas.Queued,
     schemas.ChainScan,
+    schemas.Health,
+    LaneHealth,
 }
 
 

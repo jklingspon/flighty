@@ -1,10 +1,11 @@
 """Compares published deals with flighty's own detections to measure what it misses."""
 
+from collections import Counter
 from dataclasses import dataclass
 
 from flighty.clock import SECONDS_PER_DAY, now
 from flighty.db import Database
-from flighty.db.rows import StoredTip
+from flighty.db.rows import RecallCause, StoredTip
 
 WINDOW_DAYS = 30
 EARLIER_S = 3 * SECONDS_PER_DAY
@@ -16,12 +17,34 @@ DETECTIONS_SINCE = (
     "SELECT destination, created_at AS at FROM deal WHERE created_at >= :since "
     "UNION ALL SELECT destination, at FROM sentinel_hit WHERE at >= :since"
 )
+CAUSES_SINCE = (
+    f"SELECT {RecallCause.columns()} FROM recall_cause "
+    "WHERE tip_id IN (SELECT id FROM tip WHERE first_seen > ?)"
+)
 
 
 @dataclass(frozen=True)
 class Detection:
     destination: str
     at: int
+
+
+@dataclass(frozen=True)
+class Judgement:
+    """A published deal with the moment flighty first detected its destination, if it did."""
+
+    tip: StoredTip
+    detected_at: int | None
+
+    @property
+    def delay_s(self) -> int | None:
+        return None if self.detected_at is None else self.detected_at - self.tip.published_at
+
+    @property
+    def outcome(self) -> str:
+        if self.delay_s is None:
+            return MISSED
+        return FOUND_FIRST if self.delay_s <= 0 else FOUND_AFTER
 
 
 @dataclass(frozen=True)
@@ -34,18 +57,26 @@ class RecallRow:
     detected_at: int | None
     outcome: str
     delay_s: int | None
+    cause: RecallCause | None
 
 
-def recall_rows(db: Database) -> list[RecallRow]:
-    """One row per published deal from a tracked origin to a wanted place, with the outcome."""
+def judgements(db: Database, days: int = WINDOW_DAYS) -> list[Judgement]:
+    """Every published deal from a tracked origin to a wanted place, newest first."""
     tips = db.select(
         StoredTip,
         f"SELECT {StoredTip.columns()} FROM tip WHERE destinations != '' AND matched != '' "
         "AND first_seen > ? ORDER BY first_seen DESC",
-        (now() - WINDOW_DAYS * SECONDS_PER_DAY,),
+        (_window_start(days),),
     )
     detections = _detections_around(db, tips)
-    return [_judged(tip, detections) for tip in tips]
+    return [Judgement(tip, _first_detection(tip, detections)) for tip in tips]
+
+
+def recall_rows(db: Database, days: int = WINDOW_DAYS) -> list[RecallRow]:
+    """One row per published deal, with the outcome and the stored cause of a late or missed one."""
+    stored = db.select(RecallCause, CAUSES_SINCE, (_window_start(days),))
+    causes = {cause.tip_id: cause for cause in stored}
+    return [_row(judgement, causes.get(judgement.tip.id)) for judgement in judgements(db, days)]
 
 
 def summary(rows: list[RecallRow]) -> dict[str, int]:
@@ -53,6 +84,16 @@ def summary(rows: list[RecallRow]) -> dict[str, int]:
     for row in rows:
         counts[row.outcome] += 1
     return counts
+
+
+def cause_counts(rows: list[RecallRow]) -> dict[str, int]:
+    """How many late or missed deals each cause explains, the most common cause first."""
+    counted = Counter(row.cause.cause for row in rows if row.cause and row.outcome != FOUND_FIRST)
+    return dict(counted.most_common())
+
+
+def _window_start(days: int) -> int:
+    return now() - days * SECONDS_PER_DAY
 
 
 def _detections_around(db: Database, tips: list[StoredTip]) -> list[Detection]:
@@ -63,25 +104,19 @@ def _detections_around(db: Database, tips: list[StoredTip]) -> list[Detection]:
     return db.select(Detection, DETECTIONS_SINCE, {"since": earliest})
 
 
-def _judged(tip: StoredTip, detections: list[Detection]) -> RecallRow:
-    detected_at = _first_detection(tip, detections)
-    delay_s = None if detected_at is None else detected_at - tip.published_at
+def _row(judgement: Judgement, cause: RecallCause | None) -> RecallRow:
+    tip = judgement.tip
     return RecallRow(
         title=tip.title,
         link=tip.link,
         source=tip.source,
         posted_at=tip.published_at,
         mistake=tip.mistake,
-        detected_at=detected_at,
-        outcome=_outcome(delay_s),
-        delay_s=delay_s,
+        detected_at=judgement.detected_at,
+        outcome=judgement.outcome,
+        delay_s=judgement.delay_s,
+        cause=cause,
     )
-
-
-def _outcome(delay_s: int | None) -> str:
-    if delay_s is None:
-        return MISSED
-    return FOUND_FIRST if delay_s <= 0 else FOUND_AFTER
 
 
 def _first_detection(tip: StoredTip, detections: list[Detection]) -> int | None:

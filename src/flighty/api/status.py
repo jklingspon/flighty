@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from flighty.analysis import audit
+from flighty.analysis.deal_outcomes import deal_outcomes
 from flighty.api import schemas
 from flighty.app import App
 from flighty.clock import now, start_of_local_day
@@ -78,6 +79,7 @@ def system_status(app: App, arm_count: int) -> schemas.SystemData:
         priors=db.select(FittedPrior, f"SELECT {FittedPrior.columns()} FROM distance_prior"),
         travelpayouts_configured=app.travelpayouts.configured,
         audit=audit.match_rates(db, app.settings.get("audit.min_match_rate")),
+        deal_outcomes=deal_outcomes(db),
     )
 
 

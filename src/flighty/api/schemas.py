@@ -3,11 +3,13 @@
 from pydantic import BaseModel
 
 from flighty.analysis.audit import MatchRate
+from flighty.analysis.deal_outcomes import DealOutcomes
 from flighty.analysis.recall import RecallRow
 from flighty.analysis.trip_length import LengthOption
 from flighty.db.rows import ArmRecord, FittedPrior, LoggedProbe, ModelRun
 from flighty.learn.booking_window import BookingCurve, DropSignal
 from flighty.scan.jobs import Progress
+from flighty.scan.scanner import LaneHealth
 from flighty.scan.split import SplitPlan
 
 
@@ -155,10 +157,10 @@ class HuntCell(Ticket, DestinationPlace):
     price: float
     origin: str
     destination: str
-    searched_at: int
-
     t_depart: str
     flight_numbers: str
+    searched_at: int
+
 
 class Hunt(BaseModel):
     id: int
@@ -232,10 +234,10 @@ class HiddenCityTrip(HiddenCityFare):
     back_destination: str
     back_carrier: str | None
     back_airline: str
-
-
     back_t_depart: str
     back_flight_numbers: str
+
+
 class HiddenCityBoard(BaseModel):
     trips: list[HiddenCityTrip]
     one_ways: list[HiddenCityFare]
@@ -394,6 +396,13 @@ class QueuedJobs(BaseModel):
     queued: int
 
 
+class Health(BaseModel):
+    """Whether every scanner lane made progress lately."""
+
+    ok: bool
+    lanes: list[LaneHealth]
+
+
 class SystemData(BaseModel):
     providers: list[ProviderStatus]
     recent: list[LoggedProbe]
@@ -405,8 +414,10 @@ class SystemData(BaseModel):
     priors: list[FittedPrior]
     travelpayouts_configured: bool
     audit: list[MatchRate]
+    deal_outcomes: list[DealOutcomes]
 
 
 class Recall(BaseModel):
     rows: list[RecallRow]
     summary: dict[str, int]
+    causes: dict[str, int]

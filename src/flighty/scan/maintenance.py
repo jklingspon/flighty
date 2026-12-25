@@ -5,12 +5,14 @@ import time
 from collections.abc import Callable
 
 from flighty.alerts import rules
-from flighty.analysis import audit
+from flighty.analysis import audit, recall_causes
 from flighty.analysis.baseline import refit_distance_priors
 from flighty.analysis.group_best import group_bests
 from flighty.app import App
 from flighty.clock import SECONDS_PER_DAY, SECONDS_PER_HOUR, SECONDS_PER_MINUTE, now, today
+from flighty.db.backup import back_up
 from flighty.geo.groups import enabled_airports
+from flighty.learn.calibration import calibrate_latest
 from flighty.learn.model import train_and_save
 from flighty.providers import ProviderError
 from flighty.providers.google import MAX_AIRPORTS_PER_SIDE
@@ -58,10 +60,12 @@ class Maintenance:
             ("hidden", HIDDEN_TRIP_INTERVAL_S, self.price_hidden_trips),
             ("ways back", WAY_BACK_INTERVAL_S, self.price_ways_back),
             ("audit", SECONDS_PER_HOUR, self.queue_audit),
+            ("recall", SECONDS_PER_HOUR, self.judge_recall),
             ("travelpayouts", TRAVELPAYOUTS_INTERVAL_S, self.pull_travelpayouts),
             ("train", SECONDS_PER_DAY, self.train_model),
             ("prune", SECONDS_PER_DAY, self.prune_logs),
             ("prune history", SECONDS_PER_DAY, self.prune_price_history),
+            ("backup", SECONDS_PER_DAY, self.back_up_database),
         ]
 
     def age_fares(self) -> None:
@@ -133,6 +137,9 @@ class Maintenance:
             for fare in audit.fares_to_audit(db):
                 jobs.enqueue_audit(db, fare, max_stops)
 
+    def judge_recall(self) -> None:
+        recall_causes.record_causes(self._app)
+
     def pull_tips(self) -> None:
         app = self._app
         for tip in pull_tips(app):
@@ -159,8 +166,12 @@ class Maintenance:
         for origin in enabled_airports(app.db, app.index, "origin"):
             self._pull_origin(origin)
 
+    def back_up_database(self) -> None:
+        back_up(self._app.db, today())
+
     def train_model(self) -> None:
-        train_and_save(self._app)
+        if train_and_save(self._app):
+            calibrate_latest(self._app)
 
     def prune_logs(self) -> None:
         db = self._app.db

@@ -9,6 +9,7 @@ import pytest
 
 from factories import stored_fare
 from flighty.analysis.deals import DEPARTED
+from flighty.analysis.recall_causes import BEFORE_THE_LOG
 from flighty.clock import (
     SECONDS_PER_DAY,
     SECONDS_PER_HOUR,
@@ -18,8 +19,9 @@ from flighty.clock import (
 )
 from flighty.db import insert_into, named
 from flighty.db.rows import Fare
+from flighty.learn.model import TrainingReport
 from flighty.providers import Findings, HiddenCityQuote, ProviderError, Quote
-from flighty.scan import jobs
+from flighty.scan import jobs, maintenance
 from flighty.scan.ingest import ingest_hidden, ingest_quotes
 from flighty.scan.maintenance import (
     FARE_AGEING_INTERVAL_S,
@@ -29,6 +31,7 @@ from flighty.scan.maintenance import (
 )
 from flighty.scan.probe import Prober, search_probe, skiplagged_anywhere_probe
 from flighty.tips import sources
+from stored import store_row
 
 NTFY = "https://ntfy.invalid/fares"
 DEALS = "https://deals.invalid/feed/"
@@ -190,6 +193,22 @@ def test_a_step_runs_the_due_tasks_and_reports_the_lane_idle(app, offline):
     assert Maintenance(app).step() is False
     assert fare_states(app) == {"NRT": "stale"}
     assert app.db.scalar("SELECT COUNT(*) FROM probe_log") == 0
+
+
+def test_a_step_stores_why_a_published_deal_was_missed(app, offline):
+    posted = {"published_at": now() - SECONDS_PER_HOUR, "first_seen": now()}
+    store_row(
+        app,
+        "tip",
+        source="blog",
+        title="Los Angeles to Tokyo",
+        link="https://blog.invalid/tokyo",
+        matched="Los Angeles",
+        destinations="NRT",
+        **posted,
+    )
+    Maintenance(app).step()
+    assert app.db.scalar("SELECT cause FROM recall_cause") == BEFORE_THE_LOG
 
 
 def test_a_task_waits_for_its_interval_before_it_runs_again(app, offline, clock):
@@ -425,6 +444,18 @@ def test_the_timing_model_is_not_trained_on_a_handful_of_observations(app):
     ingest_quotes(app, [live_quote(600.0)])
     Maintenance(app).train_model()
     assert app.db.scalar("SELECT COUNT(*) FROM model_run") == 0
+
+
+def trained_at_once(app) -> TrainingReport:
+    return TrainingReport(rows=3200, mae_model=0.04, mae_baseline=0.06)
+
+
+def test_a_newly_trained_timing_model_is_backtested(app, monkeypatch):
+    backtested = []
+    monkeypatch.setattr(maintenance, "train_and_save", trained_at_once)
+    monkeypatch.setattr(maintenance, "calibrate_latest", backtested.append)
+    Maintenance(app).train_model()
+    assert backtested == [app]
 
 
 def test_old_probe_logs_and_finished_jobs_are_pruned_while_waiting_jobs_are_kept(app):

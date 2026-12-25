@@ -261,6 +261,22 @@ class StoredTip(TableRow):
 
 
 @dataclass(frozen=True)
+class RecallCause(TableRow):
+    """Why a published deal was found late or missed, as judged from the probe log."""
+
+    TABLE: ClassVar[str] = "recall_cause"
+
+    tip_id: int
+    trip: str
+    cover: str
+    cover_age_s: int | None
+    seen_price: float | None
+    seen_z: float | None
+    cause: str
+    judged_at: int
+
+
+@dataclass(frozen=True)
 class LoggedProbe(TableRow):
     TABLE: ClassVar[str] = "probe_log"
 
@@ -301,22 +317,6 @@ class ModelRun(TableRow):
 
 
 @dataclass(frozen=True)
-class FittedPrior(TableRow):
-    TABLE: ClassVar[str] = "distance_prior"
-
-    kind: str
-    intercept: float
-    slope: float
-    sigma: float
-    n: int
-    updated_at: int
-
-
-@dataclass(frozen=True)
-class RouteStat(TableRow):
-    TABLE: ClassVar[str] = "route_stat"
-
-@dataclass(frozen=True)
 class VerdictRate(TableRow):
     """How many backtested drop signals of one verdict a model gave, and how many came true."""
 
@@ -331,6 +331,22 @@ class VerdictRate(TableRow):
     def rate(self) -> float:
         return self.drops / self.signals
 
+
+@dataclass(frozen=True)
+class FittedPrior(TableRow):
+    TABLE: ClassVar[str] = "distance_prior"
+
+    kind: str
+    intercept: float
+    slope: float
+    sigma: float
+    n: int
+    updated_at: int
+
+
+@dataclass(frozen=True)
+class RouteStat(TableRow):
+    TABLE: ClassVar[str] = "route_stat"
 
     origin: str
     destination: str

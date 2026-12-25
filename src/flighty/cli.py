@@ -2,20 +2,21 @@
 
 import argparse
 import logging
+import sys
 from collections.abc import Callable
 from functools import partial
 
-from flighty.api.server import run_server
 from flighty.alerts.alerter import ChannelCheck
 from flighty.analysis.deal_outcomes import WINDOW_DAYS
 from flighty.analysis.report import report_lines
+from flighty.api.server import run_server
 from flighty.app import App, build_app
 from flighty.clock import days_from_today
 from flighty.config import load_env
 from flighty.db.rows import Fare
 from flighty.geo.groups import load_groups
-from flighty.learn.model import train_and_save
 from flighty.learn.calibration import calibrate_latest
+from flighty.learn.model import train_and_save
 from flighty.providers import ExploreRequest, ProviderError, Quote, SearchRequest, cheapest
 from flighty.scan.arms import build_arms, pick_arm
 from flighty.scan.scanner import Scanner
@@ -34,10 +35,10 @@ def main() -> None:
         "doctor": _doctor,
         "scan-once": partial(_scan_once, probes=arguments.probes),
         "train": _train,
-    }
-    commands[arguments.command](build_app(load_env()))
         "alert-test": _alert_test,
         "report": partial(_report, days=arguments.days),
+    }
+    commands[arguments.command](build_app(load_env()))
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -117,8 +118,6 @@ def _train(app: App) -> None:
         print("too few observations to train on")
         return
     print(f"{report.rows} rows, error {report.mae_model:.4f}, baseline {report.mae_baseline:.4f}")
-
-
     for rate in calibrate_latest(app):
         print(f"{rate.verdict}: {rate.drops} of {rate.signals} backtested fares dropped")
 
@@ -143,6 +142,8 @@ def _channel_line(check: ChannelCheck) -> str:
 def _report(app: App, days: int) -> None:
     for line in report_lines(app, days):
         print(line)
+
+
 def _first_origin(app: App) -> str:
     groups = load_groups(app.db, app.index, role="origin")
     return groups[0].airports[0] if groups else DEFAULT_ORIGIN

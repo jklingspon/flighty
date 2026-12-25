@@ -1,5 +1,7 @@
 """Routes that read the boards of the web interface."""
 
+from fastapi import Response
+
 from flighty.api import schemas
 from flighty.api.best_now import best_now_board
 from flighty.api.boards import (
@@ -20,6 +22,8 @@ from flighty.db.rows import StoredTip
 from flighty.geo.groups import enabled_airports
 from flighty.trip import ROUND_TRIP
 
+OK = 200
+UNAVAILABLE = 503
 router = ModelRouter()
 
 
@@ -82,6 +86,15 @@ def collapses(app: RunningApp) -> schemas.CollapseSweep:
 @router.get("/api/tips")
 def tips(app: RunningApp, limit: int = 40) -> list[StoredTip]:
     return tip_board(app, limit)
+
+
+@router.get("/api/health", responses={UNAVAILABLE: {"model": schemas.Health}})
+def health(scanner: RunningScanner, response: Response) -> schemas.Health:
+    """Answers 503 once a scanner lane has stalled. Reads no table, so it is cheap to poll."""
+    lanes = scanner.lane_health()
+    is_healthy = all(lane.ok for lane in lanes)
+    response.status_code = OK if is_healthy else UNAVAILABLE
+    return schemas.Health(ok=is_healthy, lanes=lanes)
 
 
 @router.get("/api/system")

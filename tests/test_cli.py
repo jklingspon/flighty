@@ -259,5 +259,12 @@ def test_train_prints_the_error_of_the_model_beside_the_baseline(app, run, monke
         assert trained_app is app
         return TrainingReport(rows=3200, mae_model=0.04121, mae_baseline=0.0651)
 
+    def backtested(trained_app) -> list[VerdictRate]:
+        return [VerdictRate(run_id=1, verdict="wait", signals=40, drops=30)]
+
     monkeypatch.setattr(cli, "train_and_save", trained)
-    assert run("train") == ["3200 rows, error 0.0412, baseline 0.0651"]
+    monkeypatch.setattr(cli, "calibrate_latest", backtested)
+    assert run("train") == [
+        "3200 rows, error 0.0412, baseline 0.0651",
+        "wait: 30 of 40 backtested fares dropped",
+    ]

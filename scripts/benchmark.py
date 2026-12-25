@@ -210,7 +210,17 @@ def _watch_rules(db: Database) -> None:
 
 def _searched_cell(rule_id: int, depart_date: str) -> HuntCell:
     price = random.uniform(300, 900)
-    return HuntCell(rule_id, depart_date, "", price, "LAX", "XAA", searched_at=0)
+    return HuntCell(
+        rule_id=rule_id,
+        depart_date=depart_date,
+        return_date="",
+        price=price,
+        origin="LAX",
+        destination="XAA",
+        t_depart="",
+        flight_numbers="",
+        searched_at=0,
+    )
 
 
 def _t_each(app: App, searches: list[list[Quote]]) -> list[float]:
