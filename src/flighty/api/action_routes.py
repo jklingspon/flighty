@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
 from flighty.api import requests, schemas
-from flighty.api.context import ModelRouter, RunningApp
+from flighty.api.context import UNPROCESSABLE, ModelRouter, RunningApp
 from flighty.app import App
 from flighty.chain import planner
 from flighty.chain.solver import Stay
@@ -17,7 +17,6 @@ from flighty.config import InvalidSettingError, SettingValue
 from flighty.scan import jobs
 
 KEEPALIVE_S = 20
-UNPROCESSABLE = 422
 router = ModelRouter()
 
 

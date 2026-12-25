@@ -23,4 +23,6 @@ ENV FLIGHTY_HOST=0.0.0.0 \
     TZ=America/Los_Angeles
 VOLUME /data
 EXPOSE 8787
+HEALTHCHECK --interval=60s --timeout=10s --start-period=120s --retries=3 \
+    CMD ["uv", "run", "--no-sync", "python", "-m", "flighty.healthcheck"]
 CMD ["uv", "run", "--no-sync", "flighty", "serve"]

@@ -34,6 +34,10 @@ class Database:
         self._local = threading.local()
 
     @property
+    def path(self) -> Path:
+        return Path(self._path)
+
+    @property
     def conn(self) -> sqlite3.Connection:
         if not hasattr(self._local, "conn"):
             self._local.conn = self._connect()
