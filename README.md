@@ -261,10 +261,12 @@ below the live price in more than 20% of at least 8 checks is excluded until its
 
 Each route has a typical price. It starts from Google's typical range for the route when a search
 has returned one, and from an estimate by flight distance otherwise. It moves toward the median of
-the route's own observed prices as they accumulate.
+the route's own observed prices as they accumulate. A trip counts once a day at its lowest price,
+and the cheapest dates from Kiwi are left out because they would lower every median.
 
-A fare is scored against the lowest typical price among all your origin airports for the same
-destination. A fare from a small airport is therefore judged against the cheapest airport nearby.
+A fare is scored against the lowest typical price for the same destination among your origin
+airports that have prices of their own. A fare from a small airport is therefore judged against the
+cheapest airport nearby.
 
 The z-score of a fare is the distance of its log price from the log typical price, in deviations.
 The deviation is the median absolute deviation of the route's log prices, scaled to a standard
@@ -276,8 +278,10 @@ deviation. A few outliers barely move it.
 | mistake | z at or below -3.5 (`deal.mistake_z`) and a price at most 35% of typical (`deal.mistake_ratio`) |
 
 A live deal is re-checked on a schedule that starts at 30 minutes (15 for a mistake fare) and
-doubles up to 12 hours while the fare holds. A deal expires when two checks in a row find no such
-fare or the price has returned to normal. The Discord message is then edited to say so.
+doubles up to 12 hours while the fare holds. The check uses the typical price of the day the deal was
+opened, because the deal's own sightings lower the current one. A deal expires when two checks in a
+row find no such fare or the price has returned to normal. The Discord message is then edited to say
+so. A cheaper price from a cached source changes a live deal only after a live search has found it.
 
 A new deal queues searches on the dates around it, on the same destination from the other origins,
 and on other airports in the same country, because airline sales span many routes.

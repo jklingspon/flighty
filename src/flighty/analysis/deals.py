@@ -1,8 +1,9 @@
 """Deal creation, verification outcomes and expiry."""
 
+import math
 from dataclasses import dataclass
 
-from flighty.analysis.baseline import Score, Scorer
+from flighty.analysis.baseline import Expectation, Score
 from flighty.clock import SECONDS_PER_HOUR, now, today
 from flighty.config import Settings
 from flighty.db import Database, insert_into
@@ -63,26 +64,27 @@ EXPIRE_DEPARTED = (
 
 @dataclass(frozen=True)
 class DealChange:
+    """A deal opened or improved, or a cheaper cached price that a live search has to confirm."""
+
     deal_id: int
     is_new: bool
+    unconfirmed: Quote | None = None
 
 
 class DealBook:
-    def __init__(self, db: Database, settings: Settings, scorer: Scorer) -> None:
+    def __init__(self, db: Database, settings: Settings) -> None:
         self._db = db
         self._settings = settings
-        self._scorer = scorer
 
     def consider(self, quote: Quote, score: Score) -> DealChange | None:
-        if not self._qualifies(quote.price, score):
+        if quote.price < self._settings.get("deal.min_price"):
             return None
         active = self._active(*quote.route)
-        if active is None:
-            return DealChange(self._open(quote, score), is_new=True)
-        if quote.price < active.price * BETTER_PRICE_RATIO:
-            self._improve(active.id, quote, score)
-            return DealChange(active.id, is_new=False)
-        return None
+        if active is not None:
+            return self._consider_improving(active, quote)
+        if not self._qualifies(quote.price, score):
+            return None
+        return DealChange(self._open(quote, score), is_new=True)
 
     def apply_verification(self, deal_id: int, price: float | None) -> str:
         deal = load_deal(self._db, deal_id)
@@ -90,7 +92,7 @@ class DealBook:
             return "expired"
         if price is None:
             return self._record_miss(deal)
-        score = self._scorer.score(deal.origin, deal.destination, deal.kind, price)
+        score = _baseline_of(deal).score(price)
         slack_threshold = self._settings.get("deal.z_threshold") + VERIFY_Z_SLACK
         if score.z > slack_threshold:
             return self.expire(deal_id, PRICE_ROSE, price)
@@ -122,9 +124,15 @@ class DealBook:
         is_fraction = price <= score.expected * self._settings.get("deal.mistake_ratio")
         return "mistake" if is_extreme and is_fraction else "deal"
 
+    def _consider_improving(self, active: Deal, quote: Quote) -> DealChange | None:
+        if quote.price >= active.price * BETTER_PRICE_RATIO:
+            return None
+        if active.state == "live" and quote.source != LIVE_SOURCE:
+            return DealChange(active.id, is_new=False, unconfirmed=quote)
+        self._improve(active.id, quote, _baseline_of(active).score(quote.price))
+        return DealChange(active.id, is_new=False)
+
     def _qualifies(self, price: float, score: Score) -> bool:
-        if price < self._settings.get("deal.min_price"):
-            return False
         if self.tier(price, score) == "mistake":
             return True
         has_history = score.history >= self._settings.get("deal.min_history")
@@ -211,6 +219,13 @@ class DealBook:
             (misses, now() + RETRY_AFTER_MISS_S, deal.id),
         )
         return deal.state
+
+
+def _baseline_of(deal: Deal) -> Expectation:
+    """The typical price and spread at opening, which later sightings of the deal cannot move."""
+    log_typical = math.log(deal.expected)
+    spread = (math.log(deal.price) - log_typical) / deal.z
+    return Expectation(log_typical, spread, history=0)
 
 
 def load_deal(db: Database, deal_id: int) -> Deal | None:

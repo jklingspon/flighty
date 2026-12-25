@@ -1,3 +1,5 @@
+import math
+
 from flighty.analysis.deals import SELECT_DEAL
 from flighty.db.rows import Deal
 from flighty.providers import HiddenCityQuote, Quote
@@ -60,6 +62,36 @@ def test_verification_confirms_then_expires(app):
     deal_id = app.db.scalar("SELECT id FROM deal")
     assert app.deals.apply_verification(deal_id, 345.0) == "live"
     assert app.deals.apply_verification(deal_id, 610.0) == "expired"
+
+
+def test_a_deal_holds_at_its_price_however_often_that_price_is_seen(app):
+    seed_history(app)
+    ingest_quotes(app, [quote(340.0)])
+    for day in range(1, 29):
+        ingest_quotes(app, [quote(340.0, f"2030-05-{day:02d}")])
+    (deal,) = app.db.select(Deal, SELECT_DEAL)
+    assert app.deals.apply_verification(deal.id, 340.0) == "live"
+    (confirmed,) = app.db.select(Deal, SELECT_DEAL)
+    assert (confirmed.expected, confirmed.tier) == (deal.expected, deal.tier)
+    assert math.isclose(confirmed.z, deal.z)
+
+
+def test_a_cached_price_below_a_live_deal_waits_for_a_live_search(app):
+    seed_history(app)
+    ingest_quotes(app, [quote(340.0)])
+    cached = quote(150.0, "2030-03-05", source="skiplagged")
+    (change,) = ingest_quotes(app, [cached]).deal_changes
+    (deal,) = app.db.select(Deal, SELECT_DEAL)
+    assert (deal.price, deal.depart_date, deal.tier) == (340.0, "2030-03-01", "deal")
+    assert change.unconfirmed == cached
+
+
+def test_a_cached_price_below_a_candidate_replaces_it(app):
+    seed_history(app)
+    ingest_quotes(app, [quote(340.0, source="skiplagged")])
+    ingest_quotes(app, [quote(300.0, "2030-03-05", source="skiplagged")])
+    (deal,) = app.db.select(Deal, SELECT_DEAL)
+    assert (deal.price, deal.state) == (300.0, "candidate")
 
 
 def test_two_missed_verifications_expire_a_deal(app):

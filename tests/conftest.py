@@ -49,7 +49,7 @@ def app(tmp_path: Path) -> App:
         settings=settings,
         index=index,
         scorer=scorer,
-        deals=DealBook(db, settings, scorer),
+        deals=DealBook(db, settings),
         events=EventBus(),
         alerter=Alerter(db, settings, index, ""),
         google=None,

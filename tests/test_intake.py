@@ -71,6 +71,14 @@ def follow_up_quotes() -> list[Quote]:
     return quotes
 
 
+def test_a_cached_price_below_a_live_deal_is_searched_live(app):
+    intake.absorb(app, found(quote(40.0)))
+    app.db.execute("DELETE FROM job")
+    intake.absorb(app, found(quote(30.0, source=CACHED)))
+    assert queued_tags(app) == ["check:SAN-NRT"]
+    assert the_deal(app).price == 40.0
+
+
 def test_a_new_live_mistake_fare_is_announced_published_and_searched_around(app):
     inbox = app.events.subscribe()
     report = intake.absorb(app, found(quote(40.0)))

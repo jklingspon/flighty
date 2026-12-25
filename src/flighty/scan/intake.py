@@ -25,7 +25,10 @@ def absorb(app: App, findings: Findings) -> IngestReport:
     keep_insight(app, findings)
     report = ingest_quotes(app, findings.quotes)
     for change in report.deal_changes:
-        _after_deal_change(app, change.deal_id, change.is_new)
+        if change.unconfirmed:
+            _check_live(app, change.unconfirmed)
+        else:
+            _after_deal_change(app, change.deal_id, change.is_new)
     _price_matching_one_ways(app, findings.quotes)
     _apply_watch_rules(app, findings.quotes)
     return report
@@ -120,4 +123,8 @@ def _apply_watch_rules(app: App, quotes: list[Quote]) -> None:
         app.alerter.announce_rule_match(match)
         app.events.publish("deal", {"rule": match.rule.name})
     for quote in rules.unconfirmed_matches(watch_rules, quotes):
-        jobs.enqueue_fare_check(app.db, quote.trip, app.settings.get("trip.max_stops"))
+        _check_live(app, quote)
+
+
+def _check_live(app: App, quote: Quote) -> None:
+    jobs.enqueue_fare_check(app.db, quote.trip, app.settings.get("trip.max_stops"))
