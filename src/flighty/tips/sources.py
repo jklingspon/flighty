@@ -12,11 +12,16 @@ from xml.etree import ElementTree
 
 from curl_cffi import requests
 
-from flighty.clock import SECONDS_PER_DAY, now
+from flighty.clock import SECONDS_PER_DAY, SECONDS_PER_HOUR, SECONDS_PER_MINUTE, now
 from flighty.db import Database
 
 TIMEOUT_S = 12
 NOT_MODIFIED = 304
+TOO_MANY_REQUESTS = 429
+PAGE_INTERVAL_S = 15 * SECONDS_PER_MINUTE
+FIRST_PAUSE_S = 15 * SECONDS_PER_MINUTE
+MAX_PAUSE_S = 6 * SECONDS_PER_HOUR
+NEVER = 0
 BACKLOG_AGE_S = 2 * SECONDS_PER_DAY
 BLUESKY_FEED = "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed"
 POST_LINK = re.compile(r'<a[^>]+href="(https://[^"]+/posts/[^"]+)"[^>]*>([^<]{12,200})</a>')
@@ -31,23 +36,52 @@ class Item:
 
 
 class Fetcher:
-    """Downloads a source only when it has changed since the last visit."""
+    """Downloads a source that is due for a visit and has changed since the last one."""
 
     def __init__(self, db: Database) -> None:
         self._db = db
 
-    def changed_text(self, url: str) -> str | None:
+    def changed_text(self, url: str, interval_s: int = 0) -> str | None:
+        """The new text, or None when nothing changed or the source is not due yet."""
+        if not self._is_due(url):
+            return None
         response = requests.get(
             url, impersonate="chrome", timeout=TIMEOUT_S, headers=self._validators(url)
         )
         if response.status_code == NOT_MODIFIED:
+            self._schedule(url, interval_s)
             return None
+        if response.status_code == TOO_MANY_REQUESTS:
+            self._pause(url, response.headers)
         response.raise_for_status()
         self._remember(url, response.headers)
+        self._schedule(url, interval_s)
         return response.text
 
     def has_visited(self, url: str) -> bool:
-        return self._db.scalar("SELECT 1 FROM feed_state WHERE url = ?", (url,)) is not None
+        return bool(self._db.scalar("SELECT checked_at FROM feed_state WHERE url = ?", (url,)))
+
+    def _is_due(self, url: str) -> bool:
+        due_at = self._db.scalar("SELECT next_visit_at FROM feed_state WHERE url = ?", (url,))
+        return now() >= (due_at or NEVER)
+
+    def _schedule(self, url: str, interval_s: int) -> None:
+        self._db.execute(
+            "UPDATE feed_state SET next_visit_at = ?, pause_s = 0 WHERE url = ?",
+            (now() + interval_s, url),
+        )
+
+    def _pause(self, url: str, headers: Mapping[str, str]) -> None:
+        """Leaves the source alone for as long as it asks, and for longer after each refusal."""
+        last_pause_s = self._db.scalar("SELECT pause_s FROM feed_state WHERE url = ?", (url,)) or 0
+        doubled_s = min(MAX_PAUSE_S, max(FIRST_PAUSE_S, last_pause_s * 2))
+        pause_s = max(doubled_s, _retry_after_s(headers))
+        self._db.execute(
+            "INSERT INTO feed_state(url, checked_at, next_visit_at, pause_s) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(url) DO UPDATE SET next_visit_at = excluded.next_visit_at, "
+            "pause_s = excluded.pause_s",
+            (url, NEVER, now() + pause_s, pause_s),
+        )
 
     def _validators(self, url: str) -> dict[str, str]:
         state = self._db.one("SELECT etag, last_modified FROM feed_state WHERE url = ?", (url,))
@@ -76,7 +110,7 @@ def read_rss(fetcher: Fetcher, url: str) -> list[Item]:
 
 def read_page(fetcher: Fetcher, url: str) -> list[Item]:
     first_seen_at = now() if fetcher.has_visited(url) else now() - BACKLOG_AGE_S
-    text = fetcher.changed_text(url)
+    text = fetcher.changed_text(url, PAGE_INTERVAL_S)
     return parse_page(text, site_of(url), first_seen_at) if text else []
 
 
@@ -111,6 +145,12 @@ def _bluesky_item(post: dict[str, Any], handle: str) -> Item:
     link = f"https://bsky.app/profile/{handle}/post/{record_key}"
     written = datetime.fromisoformat(post["record"]["createdAt"])
     return Item(handle, _clean(post["record"]["text"]), link, int(written.timestamp()))
+
+
+def _retry_after_s(headers: Mapping[str, str]) -> int:
+    """The wait the server asks for in seconds, or 0 when it gives none or gives a date."""
+    asked = headers.get("retry-after", "")
+    return int(asked) if asked.isdecimal() else 0
 
 
 def _clean(text: str) -> str:

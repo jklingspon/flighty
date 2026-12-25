@@ -396,7 +396,9 @@ CREATE TABLE IF NOT EXISTS feed_state (
     url TEXT PRIMARY KEY,
     etag TEXT NOT NULL DEFAULT '',
     last_modified TEXT NOT NULL DEFAULT '',
-    checked_at INTEGER NOT NULL
+    checked_at INTEGER NOT NULL,
+    next_visit_at INTEGER NOT NULL DEFAULT 0,
+    pause_s INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS drop_calibration (

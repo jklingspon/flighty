@@ -3,7 +3,7 @@ from curl_cffi.requests.exceptions import HTTPError
 
 from flighty.clock import now
 from flighty.tips import sources
-from flighty.tips.sources import BACKLOG_AGE_S, Fetcher, Item
+from flighty.tips.sources import BACKLOG_AGE_S, FIRST_PAUSE_S, MAX_PAUSE_S, Fetcher, Item
 
 FEED_URL = "https://www.theflightdeal.com/feed/"
 PAGE_URL = "https://www.secretflying.com/errorfare/"
@@ -56,6 +56,19 @@ def web(monkeypatch):
     web = Web()
     monkeypatch.setattr(sources.requests, "get", web.get)
     return web
+
+
+def refused_visit(fetcher: Fetcher, url: str) -> None:
+    with pytest.raises(HTTPError):
+        fetcher.changed_text(url)
+
+
+def make_due(app, url: str) -> None:
+    app.db.execute("UPDATE feed_state SET next_visit_at = 0 WHERE url = ?", (url,))
+
+
+def pause_left_s(app, url: str) -> int:
+    return app.db.scalar("SELECT next_visit_at FROM feed_state WHERE url = ?", (url,)) - now()
 
 
 def age_s(item: Item) -> int:
@@ -119,6 +132,56 @@ def test_a_source_counts_as_visited_once_it_has_answered(app, web):
     assert fetcher.has_visited(FEED_URL)
 
 
+def test_a_source_that_refuses_is_left_alone_for_a_while(app, web):
+    web.pages[FEED_URL] = Page(status_code=429)
+    fetcher = Fetcher(app.db)
+    refused_visit(fetcher, FEED_URL)
+    assert fetcher.changed_text(FEED_URL) is None
+    assert len(web.visits) == 1
+    assert pause_left_s(app, FEED_URL) == pytest.approx(FIRST_PAUSE_S, abs=2)
+
+
+def test_the_pause_doubles_with_each_refusal_and_starts_over_after_an_answer(app, web):
+    web.pages[FEED_URL] = Page(status_code=429)
+    fetcher = Fetcher(app.db)
+    pauses = []
+    for _ in range(6):
+        refused_visit(fetcher, FEED_URL)
+        pauses.append(pause_left_s(app, FEED_URL))
+        make_due(app, FEED_URL)
+    assert pauses[:2] == pytest.approx([FIRST_PAUSE_S, 2 * FIRST_PAUSE_S], abs=2)
+    assert pauses[-1] == pytest.approx(MAX_PAUSE_S, abs=2)
+    web.pages[FEED_URL] = Page(FEED)
+    fetcher.changed_text(FEED_URL)
+    web.pages[FEED_URL] = Page(status_code=429)
+    refused_visit(fetcher, FEED_URL)
+    assert pause_left_s(app, FEED_URL) == pytest.approx(FIRST_PAUSE_S, abs=2)
+
+
+def test_a_wait_named_by_the_server_is_kept(app, web):
+    web.pages[FEED_URL] = Page(status_code=429, headers={"retry-after": "7200"})
+    refused_visit(Fetcher(app.db), FEED_URL)
+    assert pause_left_s(app, FEED_URL) == pytest.approx(7200, abs=2)
+
+
+def test_a_refused_first_visit_does_not_make_the_backlog_look_new(app, web):
+    web.pages[PAGE_URL] = Page(status_code=429)
+    fetcher = Fetcher(app.db)
+    refused_visit(fetcher, PAGE_URL)
+    make_due(app, PAGE_URL)
+    web.pages[PAGE_URL] = Page(PAGE)
+    (post,) = sources.read_page(fetcher, PAGE_URL)
+    assert age_s(post) >= BACKLOG_AGE_S
+
+
+def test_a_page_is_not_visited_again_before_its_interval(app, web):
+    web.pages[PAGE_URL] = Page(PAGE)
+    fetcher = Fetcher(app.db)
+    sources.read_page(fetcher, PAGE_URL)
+    assert sources.read_page(fetcher, PAGE_URL) == []
+    assert len(web.visits) == 1
+
+
 def test_feed_items_are_named_after_their_site_and_those_without_a_link_are_dropped(app, web):
     web.pages[FEED_URL] = Page(FEED)
     tokyo, paris = sources.read_rss(Fetcher(app.db), FEED_URL)
@@ -143,6 +206,7 @@ def test_posts_appearing_on_a_known_page_are_dated_now(app, web):
     web.pages[PAGE_URL] = Page(PAGE)
     fetcher = Fetcher(app.db)
     sources.read_page(fetcher, PAGE_URL)
+    make_due(app, PAGE_URL)
     (post,) = sources.read_page(fetcher, PAGE_URL)
     assert 0 <= age_s(post) < MAX_CLOCK_DRIFT_S
 
