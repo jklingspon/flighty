@@ -47,6 +47,7 @@ EXPLORE_SOURCE = "google-explore"
 MAX_AIRPORTS_PER_SIDE = 7
 AIRLINE_NAME_OVERRIDES = {"LH": "Lufthansa", "multi": "Multiple airlines"}
 BLOCKING_STATUS_CODES = {403, 429}
+FAILED_PRECONDITION = 9
 INSIGHT_PART = 5
 CLOCK_FORMAT = "%H:%M"
 MILLIS_PER_SECOND = 1000
@@ -156,7 +157,9 @@ def _guarded[Result](
     try:
         return call()
     except SearchRejectedError as error:
-        raise rejection(str(error)) from error
+        is_gated = error.code == FAILED_PRECONDITION
+        refusal = ProviderBlockedError if is_gated else rejection
+        raise refusal(str(error)) from error
     except SearchHTTPError as error:
         if error.status_code in BLOCKING_STATUS_CODES:
             raise ProviderBlockedError(str(error)) from error

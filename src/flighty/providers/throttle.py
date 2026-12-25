@@ -8,8 +8,9 @@ JITTER_SHARE = 0.35
 FIRST_BACKOFF_S = 60
 MAX_BACKOFF_S = 3600
 FAILURES_TOLERATED = 1
+FAILURES_BEFORE_PAUSE = 20
 SLOWER_AFTER_FAILURE = 1.5
-FASTER_AFTER_SUCCESS = 0.5
+FASTER_AFTER_SUCCESS = 0.8
 MAX_STRETCH = 3.0
 
 
@@ -52,16 +53,20 @@ class Throttle:
             self._next_allowed = max(self._next_allowed, rested_at)
 
     def record_failure(self) -> float:
-        """Stretches the spacing once failures repeat and returns the interval now in force."""
+        """Stretches the spacing once failures repeat, and pauses a provider that never answers."""
         with self._lock:
             self._failures_in_a_row += 1
             if self._failures_in_a_row > FAILURES_TOLERATED:
                 self._stretch = min(MAX_STRETCH, self._stretch * SLOWER_AFTER_FAILURE)
+            if self._failures_in_a_row >= FAILURES_BEFORE_PAUSE:
+                self.blocked_until = time.time() + MAX_BACKOFF_S
         self._space_from_last_request()
         return self.interval_s
 
     def record_block(self) -> float:
+        """Doubles the pause and returns it. The spacing after it starts out fully stretched."""
         with self._lock:
+            self._stretch = MAX_STRETCH
             self._backoff_s = min(MAX_BACKOFF_S, max(FIRST_BACKOFF_S, self._backoff_s * 2))
             self.blocked_until = time.time() + self._backoff_s
             return self._backoff_s

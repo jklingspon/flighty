@@ -48,6 +48,7 @@ SEARCH_FAILURES = [
 ]
 EXPLORE_FAILURES = [
     (SearchRejectedError(13), ProviderError),
+    (SearchRejectedError(9), ProviderBlockedError),
     (SearchParseError("no destinations"), ProviderError),
     (SearchHTTPError("too many requests", status_code=429), ProviderBlockedError),
     (SearchHTTPError("server error", status_code=500), ProviderError),
@@ -202,7 +203,9 @@ def test_a_failed_search_tells_refusals_from_other_errors(monkeypatch, failure, 
 
 
 @pytest.mark.parametrize(("failure", "expected"), EXPLORE_FAILURES)
-def test_a_failed_explore_backs_off_only_on_a_blocking_status(monkeypatch, failure, expected):
+def test_a_failed_explore_backs_off_only_when_google_shuts_the_client_out(
+    monkeypatch, failure, expected
+):
     answer_explore(monkeypatch, failure)
     with pytest.raises(ProviderError) as raised:
         GoogleFlights().explore(ANYWHERE)

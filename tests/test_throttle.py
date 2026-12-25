@@ -4,6 +4,7 @@ import time
 import pytest
 
 from flighty.providers.throttle import (
+    FAILURES_BEFORE_PAUSE,
     FIRST_BACKOFF_S,
     JITTER_SHARE,
     MAX_BACKOFF_S,
@@ -73,11 +74,11 @@ def test_successes_shrink_the_interval_back_to_the_set_one(clock, no_jitter):
     for _ in range(4):
         throttle.record_failure()
     throttle.record_success()
-    assert throttle.interval_s == 15.0
+    assert throttle.interval_s == pytest.approx(24.0)
     throttle.record_failure()
-    assert throttle.interval_s == 15.0
-    throttle.record_success()
-    throttle.record_success()
+    assert throttle.interval_s == pytest.approx(24.0)
+    for _ in range(4):
+        throttle.record_success()
     assert throttle.interval_s == 10.0
 
 
@@ -120,9 +121,25 @@ def test_the_backoff_after_blocks_stops_growing_at_an_hour(clock):
     assert waits[-1] == MAX_BACKOFF_S
 
 
-def test_failures_alone_never_block(clock):
+def test_the_first_requests_after_a_block_are_spaced_the_furthest(clock, no_jitter):
+    throttle = Throttle(10.0)
+    throttle.record_block()
+    clock.advance(FIRST_BACKOFF_S)
+    throttle.reserve()
+    assert throttle.seconds_until_ready() == 10.0 * MAX_STRETCH
+
+
+def test_a_provider_that_never_answers_is_tried_once_an_hour(clock):
     throttle = Throttle(0.0)
-    for _ in range(20):
-        throttle.reserve()
+    for _ in range(FAILURES_BEFORE_PAUSE - 1):
         throttle.record_failure()
+    assert throttle.seconds_until_ready() == 0
+    throttle.record_failure()
+    assert throttle.seconds_until_ready() == MAX_BACKOFF_S
+    clock.advance(MAX_BACKOFF_S)
+    throttle.record_failure()
+    assert throttle.seconds_until_ready() == MAX_BACKOFF_S
+    throttle.record_success()
+    clock.advance(MAX_BACKOFF_S)
+    throttle.record_failure()
     assert throttle.seconds_until_ready() == 0

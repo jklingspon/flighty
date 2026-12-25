@@ -222,8 +222,14 @@ request. Explore refuses about 40% of requests at random. It answers round-trip 
 one-way prices, so flighty uses it for one-way prices only and follows the cheapest destinations
 with a real round-trip search.
 
-A source that answers with a block, or fails three requests in a row, is paused for a minute. The
-pause doubles up to an hour while the failures continue.
+A source that answers with a block is paused for a minute, and the pause doubles up to an hour while
+the blocks continue. The first requests after a pause are spaced three times as far apart as usual,
+and the spacing shrinks by a fifth with each answer. A source that fails 20 requests in a row is
+tried once an hour until it answers.
+
+Google closed Explore to plain HTTP clients on 2026-12-25. It answers with error 9
+(FAILED_PRECONDITION) unless a request carries a header signed by the script of its own page.
+flighty does not produce that header, so it tries Explore once an hour in case it opens again.
 
 Prices are base fares for one adult in the `currency` setting. A round-trip price is stored only
 when a round-trip search for that exact date pair returned it. Departure times and flight numbers
@@ -278,8 +284,7 @@ the last 5 minutes is passed over. Two of every three Explore requests go to the
 cycle takes 20 minutes to an hour because Explore refuses many requests.
 
 Refusals come in runs. After the second refusal in a row the spacing between Explore requests
-grows by half, up to three times the base interval, and it halves again after each answer. An
-explicit block by a source doubles a separate pause from 1 minute up to 1 hour.
+grows by half, up to three times the base interval, and it shrinks by a fifth after each answer.
 
 A price is flagged as a collapse in two cases.
 

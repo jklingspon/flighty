@@ -130,7 +130,7 @@ def test_a_success_after_failures_speeds_the_provider_up_again(app):
     prober = Prober(app)
     for _ in range(4):
         prober.run(search(app))
-    assert app.throttles["google"].interval_s == 11.25
+    assert app.throttles["google"].interval_s == 18.0
 
 
 def test_a_refusal_backs_off_at_once_and_is_logged_as_a_block(app):
