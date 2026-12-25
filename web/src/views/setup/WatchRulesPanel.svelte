@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import HeaderRow from '../../components/HeaderRow.svelte';
   import Panel from '../../components/Panel.svelte';
-  import { get, outcomeMessage, send } from '../../lib/api';
+  import { get, loadFailure } from '../../lib/api';
+  import { createAttempt } from '../../lib/attempt.svelte';
+  import { ListEditor } from '../../lib/listEditor';
   import type { StoredWatchRule, WatchRule, WatchRuleDraft } from '../../lib/types';
   import WatchRuleFields from './WatchRuleFields.svelte';
 
@@ -25,13 +28,17 @@
   }: { defaultOrigins: string; onreport: (outcome: string) => void } = $props();
 
   let rules = $state<WatchRule[]>([]);
+  let offeredOrigins = '';
   let draft = $state(emptyRule());
+
+  const loading = createAttempt(loadFailure);
+  const editor = new ListEditor('rules', acceptRules, (outcome) => onreport(outcome));
 
   function emptyRule(): WatchRuleDraft {
     return {
       id: null,
       name: '',
-      origins: defaultOrigins,
+      origins: offeredOrigins,
       destinations: '',
       trip: 'rt',
       depart_from: '',
@@ -44,42 +51,34 @@
     };
   }
 
-  function withFlags(stored: StoredWatchRule[]): WatchRule[] {
-    return stored.map((rule) => ({ ...rule, enabled: Boolean(rule.enabled) }));
+  function acceptRules(stored: StoredWatchRule[]): void {
+    rules = stored.map((rule) => ({ ...rule, enabled: Boolean(rule.enabled) }));
   }
 
   function foundLabel(rule: WatchRule): string {
     return rule.matches ? `${rule.matches} from $${Math.round(rule.best ?? 0)}` : 'none yet';
   }
 
-  async function loadRules(): Promise<void> {
-    rules = withFlags(await get<StoredWatchRule[]>('rules'));
+  function loadRules(): Promise<boolean> {
+    return loading.run(async () => {
+      acceptRules(await get<StoredWatchRule[]>('rules'));
+    });
   }
 
   async function addRule(): Promise<void> {
-    const added = async () => {
-      rules = withFlags(await send<StoredWatchRule[]>('POST', 'rules', draft));
-      draft = emptyRule();
-    };
-    onreport(await outcomeMessage(added, `saved ${draft.name}`));
+    const isAdded = await editor.add(draft);
+    if (isAdded) draft = emptyRule();
   }
 
-  async function saveRule(rule: WatchRule): Promise<void> {
-    const saved = async () => {
-      rules = withFlags(await send<StoredWatchRule[]>('PUT', `rules/${rule.id}`, rule));
-    };
-    onreport(await outcomeMessage(saved, `saved ${rule.name}`));
-  }
-
-  async function removeRule(rule: WatchRule): Promise<void> {
-    const removed = async () => {
-      rules = withFlags(await send<StoredWatchRule[]>('DELETE', `rules/${rule.id}`));
-    };
-    onreport(await outcomeMessage(removed, `removed ${rule.name}`));
+  function offerOrigins(origins: string): void {
+    const isLeftAsOffered = draft.origins === offeredOrigins;
+    if (isLeftAsOffered) draft.origins = origins;
+    offeredOrigins = origins;
   }
 
   $effect(() => {
-    draft.origins = defaultOrigins;
+    const origins = defaultOrigins;
+    untrack(() => offerOrigins(origins));
   });
 
   void loadRules();
@@ -88,15 +87,16 @@
 <Panel
   title="trips to watch"
   note="alerts when a confirmed fare is at or under the price, and searches its dates on its own"
+  error={loading.failure || editor.failure}
 >
   <table>
     <thead><HeaderRow labels={COLUMNS} /></thead>
     <tbody>
       {#each rules as rule, position (rule.id)}
         <tr>
-          <WatchRuleFields bind:rule={rules[position]} onchange={() => saveRule(rule)} />
+          <WatchRuleFields bind:rule={rules[position]} onchange={() => editor.save(rule)} />
           <td class="dim">{foundLabel(rule)}</td>
-          <td><button class="warn" onclick={() => removeRule(rule)}>remove</button></td>
+          <td><button class="warn" onclick={() => editor.remove(rule)}>remove</button></td>
         </tr>
       {/each}
       <tr class="draft">

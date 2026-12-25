@@ -1,6 +1,8 @@
 <script lang="ts">
+  import FailureNote from '../../components/FailureNote.svelte';
   import Panel from '../../components/Panel.svelte';
-  import { get, outcomeMessage, send } from '../../lib/api';
+  import { get, loadFailure, send } from '../../lib/api';
+  import { createAttempt } from '../../lib/attempt.svelte';
   import type { Settings } from '../../lib/types';
   import SettingInput from './SettingInput.svelte';
   import { SETTING_NOTES, settingSections } from './settings';
@@ -8,6 +10,10 @@
   let { onreport }: { onreport: (outcome: string) => void } = $props();
 
   let settings = $state<Settings>({});
+  let rejectedKey = $state('');
+
+  const loading = createAttempt(loadFailure);
+  const saving = createAttempt();
 
   const sections = $derived(settingSections(Object.keys(settings)));
 
@@ -15,21 +21,24 @@
     return SETTING_NOTES[key] ?? key;
   }
 
-  async function loadSettings(): Promise<void> {
-    settings = await get<Settings>('settings');
+  function loadSettings(): Promise<boolean> {
+    return loading.run(async () => {
+      settings = await get<Settings>('settings');
+    });
   }
 
   async function saveSetting(key: string): Promise<void> {
-    const saved = async () => {
+    const isSaved = await saving.run(async () => {
       settings = await send<Settings>('PUT', 'settings', { [key]: settings[key] });
-    };
-    onreport(await outcomeMessage(saved, `saved ${key}`));
+    });
+    rejectedKey = isSaved ? '' : key;
+    onreport(isSaved ? `saved ${key}` : '');
   }
 
   void loadSettings();
 </script>
 
-<Panel title="settings" note="each saves on change">
+<Panel title="settings" note="each saves on change" error={loading.failure}>
   <table>
     {#each sections as section (section.title)}
       <tbody>
@@ -44,7 +53,10 @@
                 onchange={() => saveSetting(key)}
               />
             </td>
-            <td class="dim">{key}</td>
+            <td class="dim">
+              {key}
+              {#if key === rejectedKey}<FailureNote message={saving.failure} />{/if}
+            </td>
           </tr>
         {/each}
       </tbody>

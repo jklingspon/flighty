@@ -1,7 +1,7 @@
 <script lang="ts">
   import HeaderRow from '../../components/HeaderRow.svelte';
   import Panel from '../../components/Panel.svelte';
-  import { outcomeMessage, send } from '../../lib/api';
+  import { ListEditor } from '../../lib/listEditor';
   import type { Group, GroupDraft, GroupRole } from '../../lib/types';
 
   const COLUMNS = ['name', 'places', 'priority', 'on', 'airports found', ''];
@@ -33,6 +33,8 @@
 
   let draft = $state(emptyDraft());
 
+  const editor = new ListEditor('groups', acceptGroups, (outcome) => onreport(outcome));
+
   const ownGroups = $derived(groups.filter((group) => group.role === role));
 
   function emptyDraft(): GroupDraft {
@@ -50,30 +52,17 @@
     return hiddenCount > 0 ? `${previewed} +${hiddenCount}` : previewed;
   }
 
+  function acceptGroups(saved: Group[]): void {
+    groups = saved;
+  }
+
   async function addGroup(): Promise<void> {
-    const added = async () => {
-      groups = await send<Group[]>('POST', 'groups', draft);
-      draft = emptyDraft();
-    };
-    onreport(await outcomeMessage(added, `saved ${draft.name}`));
-  }
-
-  async function saveGroup(group: Group): Promise<void> {
-    const saved = async () => {
-      groups = await send<Group[]>('PUT', `groups/${group.id}`, group);
-    };
-    onreport(await outcomeMessage(saved, `saved ${group.name}`));
-  }
-
-  async function removeGroup(group: Group): Promise<void> {
-    const removed = async () => {
-      groups = await send<Group[]>('DELETE', `groups/${group.id}`);
-    };
-    onreport(await outcomeMessage(removed, `removed ${group.name}`));
+    const isAdded = await editor.add(draft);
+    if (isAdded) draft = emptyDraft();
   }
 </script>
 
-{#snippet fields(group: Group | GroupDraft, save?: () => Promise<void>)}
+{#snippet fields(group: Group | GroupDraft, save?: () => Promise<boolean>)}
   <td>
     <input
       bind:value={group.name}
@@ -104,20 +93,20 @@
   </td>
 {/snippet}
 
-<Panel {title} {note}>
+<Panel {title} {note} error={editor.failure}>
   <table>
     <thead><HeaderRow labels={COLUMNS} /></thead>
     <tbody>
       {#each ownGroups as group (group.id)}
         <tr>
-          {@render fields(group, () => saveGroup(group))}
+          {@render fields(group, () => editor.save(group))}
           <td class="dim airports">
             {group.airports.length}: {airportPreview(group)}
             {#if group.unresolved.length}
               <span class="bad">not recognised: {group.unresolved.join(', ')}</span>
             {/if}
           </td>
-          <td><button class="warn" onclick={() => removeGroup(group)}>remove</button></td>
+          <td><button class="warn" onclick={() => editor.remove(group)}>remove</button></td>
         </tr>
       {/each}
       <tr class="draft">

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { get } from '../lib/api';
+  import FailureNote from '../components/FailureNote.svelte';
+  import { get, loadFailure } from '../lib/api';
+  import { createAttempt } from '../lib/attempt.svelte';
   import type { Group } from '../lib/types';
   import PlacesPanel from './setup/PlacesPanel.svelte';
   import SettingsPanel from './setup/SettingsPanel.svelte';
@@ -10,8 +12,12 @@
 
   const defaultOrigins = $derived(groups.find((group) => group.role === 'origin')?.spec ?? '');
 
-  async function loadGroups(): Promise<void> {
-    groups = await get<Group[]>('groups');
+  const loading = createAttempt(loadFailure);
+
+  function loadGroups(): Promise<boolean> {
+    return loading.run(async () => {
+      groups = await get<Group[]>('groups');
+    });
   }
 
   function report(outcome: string): void {
@@ -28,6 +34,7 @@
       separated by commas.
     </span>
     <span class="notice" role="status">{message}</span>
+    <FailureNote message={loading.failure} />
   </p>
   <PlacesPanel
     role="origin"
