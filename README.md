@@ -227,9 +227,9 @@ the blocks continue. The first requests after a pause are spaced three times as 
 and the spacing shrinks by a fifth with each answer. A source that fails 20 requests in a row is
 tried once an hour until it answers.
 
-Google closed Explore to plain HTTP clients on 2026-12-25. It answers with error 9
-(FAILED_PRECONDITION) unless a request carries a header signed by the script of its own page.
-flighty does not produce that header, so it tries Explore once an hour in case it opens again.
+Explore also refuses with error 9 (FAILED_PRECONDITION), which comes in long runs. On 2026-12-25
+one run lasted 12 hours and ended when the process was restarted. flighty treats error 9 as a
+block, so during such a run it asks about once an hour.
 
 Prices are base fares for one adult in the `currency` setting. A round-trip price is stored only
 when a round-trip search for that exact date pair returned it. Departure times and flight numbers
