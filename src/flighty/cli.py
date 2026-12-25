@@ -17,7 +17,14 @@ from flighty.db.rows import Fare
 from flighty.geo.groups import load_groups
 from flighty.learn.calibration import calibrate_latest
 from flighty.learn.model import train_and_save
-from flighty.providers import ExploreRequest, ProviderError, Quote, SearchRequest, cheapest
+from flighty.providers import (
+    AreaRequest,
+    ExploreRequest,
+    ProviderError,
+    Quote,
+    SearchRequest,
+    cheapest,
+)
 from flighty.scan.arms import build_arms, pick_arm
 from flighty.scan.scanner import Scanner
 
@@ -69,11 +76,13 @@ def _doctor(app: App) -> None:
 
     explore = ExploreRequest(origin, "anywhere", depart)
     search = SearchRequest((origin,), ("NRT",), depart, back)
+    japan = AreaRequest(origin, "JP", depart, back)
     checks = {
         "google explore": partial(app.google.explore, explore),
         "google search": partial(app.google.search, search),
         "skiplagged anywhere": skiplagged_anywhere,
         "skiplagged search": skiplagged_search,
+        "kiwi": partial(app.kiwi.cheapest_dates, japan),
     }
     if app.travelpayouts.configured:
         checks["travelpayouts"] = partial(app.travelpayouts.latest, origin, one_way=True)

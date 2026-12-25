@@ -54,11 +54,13 @@ def app(tmp_path: Path) -> App:
         alerter=Alerter(db, settings, index, ""),
         google=None,
         skiplagged=None,
+        kiwi=None,
         travelpayouts=None,
         throttles={
             "google": Throttle(0.0),
             "google-explore": Throttle(0.0),
             "skiplagged": Throttle(0.0),
+            "kiwi": Throttle(0.0),
         },
         currency="USD",
     )

@@ -4,9 +4,10 @@ from dataclasses import dataclass, field
 from operator import attrgetter
 from typing import Any
 
-from flighty.trip import ECONOMY, Trip, kind_of
+from flighty.trip import ECONOMY, ONE_WAY, ROUND_TRIP, Trip, kind_of
 
 LIVE_SOURCE = "google"
+HORIZON_SOURCE = "kiwi"
 JsonObject = dict[str, Any]
 MINUTES_PER_HOUR = 60
 EXPLORE_LABEL_ENDING = 2
@@ -98,6 +99,31 @@ class ExploreRequest:
 
 
 @dataclass(frozen=True)
+class AreaRequest:
+    """Asks for the cheapest dates to an airport, a country or a continent within a period."""
+
+    origin: str
+    area: str
+    first_date: str
+    last_date: str
+    nights: tuple[int, int] | None = None
+    max_stops: int = 2
+    cabin: str = ECONOMY
+    area_name: str = ""
+
+    @property
+    def one_per_city(self) -> bool:
+        """Kiwi answers a premium search with one result per city with nothing at all."""
+        return self.cabin == ECONOMY
+
+    @property
+    def label(self) -> str:
+        kind = ROUND_TRIP if self.nights else ONE_WAY
+        name = area_label(self.area_name or self.area)
+        return f"{self.origin}>{name} {self.first_date} {kind} {self.cabin}"
+
+
+@dataclass(frozen=True)
 class SearchRequest:
     origins: tuple[str, ...]
     destinations: tuple[str, ...]
@@ -115,7 +141,7 @@ class SearchRequest:
 
 @dataclass(frozen=True)
 class ProbedShape:
-    """What a probe's label says was asked. An Explore label names a region as its target."""
+    """What a probe's label says was asked. The target of a sweep can be a region or a country."""
 
     origins: tuple[str, ...]
     targets: tuple[str, ...]
@@ -129,13 +155,18 @@ class ProbedShape:
 
 
 def probed_shape(label: str) -> ProbedShape:
-    """Reads back a label that an ExploreRequest or a SearchRequest wrote."""
+    """Reads back the label of any request."""
     route, dates, *kind_and_cabin = label.split(" ")
     origins, targets = (tuple(side.split("+")) for side in route.split(">"))
     depart_date, _, return_date = dates.partition("/")
     names_cabin = len(kind_and_cabin) == EXPLORE_LABEL_ENDING
     cabin = kind_and_cabin[-1] if names_cabin else ECONOMY
     return ProbedShape(origins, targets, depart_date, return_date, cabin)
+
+
+def area_label(name: str) -> str:
+    """The name without its spaces, which separate the parts of a label."""
+    return name.replace(" ", "-")
 
 
 def cheapest(quotes: list[Quote]) -> Quote | None:

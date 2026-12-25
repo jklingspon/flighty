@@ -60,6 +60,16 @@ class Skiplagged:
         return Findings(answer(self.outcomes["search"]), [])
 
 
+class Kiwi:
+    def __init__(self, quotes=()) -> None:
+        self.outcome = quotes
+        self.asked = []
+
+    def cheapest_dates(self, request) -> list[Quote]:
+        self.asked.append(request)
+        return answer(self.outcome)
+
+
 class Travelpayouts:
     def __init__(self, configured: bool, quotes=()) -> None:
         self.configured = configured
@@ -95,6 +105,7 @@ def run(app, monkeypatch, capsys):
     monkeypatch.setattr(cli, "build_app", app_of)
     app.google = Google()
     app.skiplagged = Skiplagged()
+    app.kiwi = Kiwi()
     app.travelpayouts = Travelpayouts(configured=False)
     return run_command
 
@@ -121,22 +132,26 @@ def test_a_missing_or_unknown_command_exits_with_usage(run, capsys):
 def test_doctor_reports_each_provider_with_its_cheapest_quote(app, run):
     app.google = Google(explore=[DEAR, CHEAP], search=[DEAR])
     app.skiplagged = Skiplagged(anywhere=[CHEAP], search=[])
+    app.kiwi = Kiwi([DEAR, CHEAP])
     assert run("doctor") == [
         f"ok   google explore: 2 quotes, cheapest {CHEAP}",
         f"ok   google search: 1 quotes, cheapest {DEAR}",
         f"ok   skiplagged anywhere: 1 quotes, cheapest {CHEAP}",
         "ok   skiplagged search: 0 quotes, cheapest None",
+        f"ok   kiwi: 2 quotes, cheapest {CHEAP}",
     ]
 
 
 def test_doctor_reports_a_failing_provider_and_goes_on(app, run):
     app.google = Google(explore=ProviderBlockedError("HTTP 429"), search=[CHEAP])
     app.skiplagged = Skiplagged(anywhere=ProviderError("skiplagged HTTP 502"), search=[CHEAP])
+    app.kiwi = Kiwi(ProviderError("kiwi HTTP 502"))
     assert run("doctor") == [
         "FAIL google explore: HTTP 429",
         f"ok   google search: 1 quotes, cheapest {CHEAP}",
         "FAIL skiplagged anywhere: skiplagged HTTP 502",
         f"ok   skiplagged search: 1 quotes, cheapest {CHEAP}",
+        "FAIL kiwi: kiwi HTTP 502",
     ]
 
 

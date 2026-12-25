@@ -3,6 +3,7 @@ import pytest
 
 from flighty.app import (
     EXPLORE_INTERVAL_S,
+    KIWI_INTERVAL_S,
     SKIPLAGGED_INTERVAL_S,
     TRAVELPAYOUTS_INTERVAL_S,
     build_app,
@@ -70,6 +71,7 @@ def test_providers_are_paced_by_the_settings_and_the_fixed_intervals(env):
         "google": 2.5,
         "google-explore": EXPLORE_INTERVAL_S,
         "skiplagged": SKIPLAGGED_INTERVAL_S,
+        "kiwi": KIWI_INTERVAL_S,
         "travelpayouts": TRAVELPAYOUTS_INTERVAL_S,
     }
 
