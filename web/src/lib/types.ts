@@ -112,6 +112,8 @@ type HuntCell = {
   price: number;
   origin: string;
   destination: string;
+  t_depart: string;
+  flight_numbers: string;
   link: string;
 };
 
@@ -121,6 +123,8 @@ export type SplitPart = {
   destination: string;
   part_depart: string;
   part_return: string;
+  t_depart: string;
+  flight_numbers: string;
 };
 
 export type SplitPlan = {
@@ -189,6 +193,8 @@ type HiddenCityTrip = HiddenCityFare & {
   back_origin: string;
   back_destination: string;
   back_airline: string;
+  back_t_depart: string;
+  back_flight_numbers: string;
 };
 
 export type HiddenCityBoard = { trips: HiddenCityTrip[]; one_ways: HiddenCityFare[] };
@@ -278,7 +284,12 @@ export type Timing = {
     points: CurvePoint[];
     best_window: { from_lead_days: number; to_lead_days: number } | null;
   };
-  signal: { probability: number; verdict: 'buy' | 'hold' | 'wait' };
+  signal: {
+    probability: number;
+    verdict: 'buy' | 'hold' | 'wait';
+    measured_rate: number | null;
+    backtested: number;
+  };
 };
 
 export type TrackedFlight = FlightDetails & {
@@ -391,6 +402,17 @@ export type SystemData = {
   priors: DistancePrior[];
   travelpayouts_configured: boolean;
   audit: SourceAudit[];
+  deal_outcomes: DealOutcomes[];
+};
+
+export type DealOutcomes = {
+  tier: string;
+  source: string;
+  opened: number;
+  confirmed: number;
+  expired_unconfirmed: number;
+  unchecked: number;
+  median_life_s: number | null;
 };
 
 export type RecallRow = {
@@ -399,6 +421,20 @@ export type RecallRow = {
   posted_at: number;
   outcome: string;
   delay_s: number | null;
+  cause: {
+    tip_id: number;
+    trip: string;
+    cover: string;
+    cover_age_s: number | null;
+    seen_price: number | null;
+    seen_z: number | null;
+    cause: string;
+    judged_at: number;
+  } | null;
 };
 
-export type Recall = { rows: RecallRow[]; summary: Record<string, number> };
+export type Recall = {
+  rows: RecallRow[];
+  summary: Record<string, number>;
+  causes: Record<string, number>;
+};

@@ -6,6 +6,7 @@ import {
   clockLabel,
   dateRange,
   dayAndDate,
+  departureSummary,
   flightSummary,
   layovers,
   monthDay,
@@ -15,7 +16,9 @@ import {
   shortDate,
   sourceLabel,
   stopsLabel,
+  percentOrMissing,
   timeSpan,
+  timeSpanOrMissing,
   tripKindName,
   tripLabel,
   usd,
@@ -50,6 +53,13 @@ describe('percent', () => {
     [-0.2, '-20%'],
   ])('prints a share of %s as %s', (share, printed) => {
     expect(percent(share)).toBe(printed);
+  });
+});
+
+describe('percentOrMissing', () => {
+  it('prints a known share and marks an unknown one', () => {
+    expect(percentOrMissing(0.4)).toBe('40%');
+    expect(percentOrMissing(null)).toBe('-');
   });
 });
 
@@ -119,6 +129,13 @@ describe('timeSpan', () => {
     [2.4 * DAY, '2d'],
   ])('prints %s seconds as %s', (seconds, printed) => {
     expect(timeSpan(seconds)).toBe(printed);
+  });
+});
+
+describe('timeSpanOrMissing', () => {
+  it('prints a known span and marks an unknown one', () => {
+    expect(timeSpanOrMissing(20 * 60)).toBe('20m');
+    expect(timeSpanOrMissing(null)).toBe('-');
   });
 });
 
@@ -204,6 +221,20 @@ describe('layovers', () => {
 
   it('prints nothing for a direct flight', () => {
     expect(layovers('')).toBe('');
+  });
+});
+
+describe('departureSummary', () => {
+  it('gives the flight numbers, then the local departure time', () => {
+    expect(departureSummary({ flight_numbers: 'NH 105', t_depart: '11:15' })).toBe(
+      'NH 105, leaves 11:15am',
+    );
+  });
+
+  it('gives only the part that is known', () => {
+    expect(departureSummary({ flight_numbers: '', t_depart: '18:40' })).toBe('leaves 6:40pm');
+    expect(departureSummary({ flight_numbers: 'HA 3', t_depart: '' })).toBe('HA 3');
+    expect(departureSummary({ flight_numbers: '', t_depart: '' })).toBe('');
   });
 });
 

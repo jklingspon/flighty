@@ -7,6 +7,8 @@ const SECONDS_PER_HOUR = 3600;
 const MINUTES_PER_HOUR = 60;
 const MISSING = '-';
 
+type Departure = Pick<FlightDetails, 't_depart' | 'flight_numbers'>;
+
 const TRIP_KIND_NAMES: Record<TripKind, string> = { rt: 'round trip', ow: 'one way' };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -36,6 +38,10 @@ export function percent(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
 
+export function percentOrMissing(share: number | null): string {
+  return share === null ? MISSING : percent(share);
+}
+
 export function percentBelow(fare: Priced): string {
   const share = discount(fare);
   if (share === null) return MISSING;
@@ -60,6 +66,10 @@ export function timeSpan(seconds: number): string {
   if (seconds < SECONDS_PER_HOUR) return `${Math.round(seconds / SECONDS_PER_MINUTE)}m`;
   if (seconds < SECONDS_PER_DAY) return `${Math.round(seconds / SECONDS_PER_HOUR)}h`;
   return `${Math.round(seconds / SECONDS_PER_DAY)}d`;
+}
+
+export function timeSpanOrMissing(seconds: number | null): string {
+  return seconds === null ? MISSING : timeSpan(seconds);
 }
 
 export function shortDate(iso: string): string {
@@ -112,10 +122,14 @@ export function layovers(via: string): string {
   return via.split(',').filter(Boolean).map(layover).join(', ');
 }
 
+export function departureSummary(flight: Departure): string {
+  const leaves = flight.t_depart ? `leaves ${clockLabel(flight.t_depart)}` : '';
+  return [flight.flight_numbers, leaves].filter(Boolean).join(', ');
+}
+
 export function flightSummary(flight: FlightDetails): string {
   const parts = [
-    flight.flight_numbers,
-    flight.t_depart ? `leaves ${clockLabel(flight.t_depart)}` : '',
+    departureSummary(flight),
     flight.stops === null ? '' : stopsLabel(flight.stops),
     flightDuration(flight.duration_min),
     flight.via ? `via ${layovers(flight.via)}` : '',

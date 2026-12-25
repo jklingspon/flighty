@@ -33,6 +33,12 @@
         {timing.signal.verdict}
       </span>
       <span>{percent(timing.signal.probability)} chance of a 10% drop within 14 days</span>
+      {#if timing.signal.measured_rate !== null}
+        <span class="dim">
+          in the backtest {percent(timing.signal.measured_rate)} of the
+          {timing.signal.backtested} fares with this verdict fell 10% within 14 days
+        </span>
+      {/if}
       {#if timing.curve.best_window}
         <span class="dim">
           cheapest between {timing.curve.best_window.from_lead_days} and

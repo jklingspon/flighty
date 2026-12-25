@@ -5,6 +5,7 @@
   import {
     cabinLabel,
     dateRange,
+    departureSummary,
     flightSummary,
     routeLabel,
     tripLabel,
@@ -23,7 +24,9 @@
 
   function partLabel(part: SplitPart): string {
     const dates = dateRange({ depart_date: part.part_depart, return_date: part.part_return });
-    return `${routeLabel(part.origin, part.destination)} ${usd(part.price)} ${dates}`;
+    const priced = `${routeLabel(part.origin, part.destination)} ${usd(part.price)} ${dates}`;
+    const departure = departureSummary(part);
+    return departure ? `${priced} (${departure})` : priced;
   }
 
   function partsInOrder(plan: SplitPlan): string {
@@ -45,6 +48,7 @@
 <Panel
   title="watched trips"
   note="each watch rule's cheapest dates so far, then confirmed fares under its ceiling"
+  error={hunts.error || matches.error}
 >
   {#each hunts.value as hunt (hunt.id)}
     <FeedEntry>
@@ -57,6 +61,7 @@
           <span class={{ ok: cell.price <= hunt.max_price }}>{usd(cell.price)}</span>
           <ExternalLink href={cell.link}>{routeLabel(cell.origin, cell.destination)}</ExternalLink>
           {dateRange(cell)}
+          <span class="dim">{departureSummary(cell)}</span>
         </div>
       {/each}
       {#each hunt.splits as plan, position (position)}
