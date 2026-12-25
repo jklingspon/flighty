@@ -46,20 +46,25 @@ DEFAULT_SETTINGS: dict[str, SettingValue] = {
     ),
     "tips.enabled": True,
     "tips.feeds": (
-        "https://www.theflightdeal.com/feed/, https://www.fly4free.com/feed/, "
+        "https://www.theflightdeal.com/feed/, "
+        "https://www.theflightdeal.com/category/flight-deals/lax/feed/, "
+        "https://faredealalert.com/feed/, https://www.fly4free.com/feed/, "
         "https://www.travelpirates.com/feed, https://www.premium-flights.com/feed/"
     ),
     "tips.pages": (
         "https://www.secretflying.com/errorfare/, https://www.secretflying.com/usa-deals/"
     ),
     "tips.bluesky": (
-        "secretflying.bsky.social, goingapp.bsky.social, businessclassdeals.bsky.social"
+        "lax.escape.flights, secretflying.bsky.social, goingapp.bsky.social, "
+        "businessclassdeals.bsky.social"
     ),
     "tips.news_feeds": (
         "https://onemileatatime.com/feed/, https://viewfromthewing.com/feed/, "
         "https://frequentmiler.com/feed/, https://www.godsavethepoints.com/feed/, "
         "https://www.doctorofcredit.com/feed/, https://www.dansdeals.com/feed/, "
-        "https://thriftytraveler.com/feed/"
+        "https://thriftytraveler.com/feed/, https://boardingarea.com/feed/, "
+        "https://news.google.com/rss/search?q=%22mistake+fare%22+OR+%22error+fare%22"
+        "&hl=en-US&gl=US&ceid=US:en"
     ),
     "tips.keywords": "Orange County, Southern California",
     "currency": "USD",

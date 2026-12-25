@@ -310,7 +310,7 @@ People find most mistake fares before any scan does. flighty reads deal feeds (`
 Secret Flying pages (`tips.pages`), Bluesky accounts (`tips.bluesky`) and general travel blogs
 (`tips.news_feeds`) every 2 minutes. General blogs are kept only when a post says mistake fare or
 error fare. A source that has not changed answers with an empty reply. The Secret Flying pages are
-read every 15 minutes. A source that answers with HTTP 429 is left alone for 15 minutes, or for as
+read once an hour. A source that answers with HTTP 429 is left alone for 15 minutes, or for as
 long as it asks, and the pause doubles up to 6 hours while the refusals continue.
 
 Each new item is matched against your origins and against the cities and countries of your
