@@ -1,6 +1,10 @@
+from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.providers import Quote, SearchRequest
 from flighty.scan import sentinel
 from flighty.scan.jobs import FinishedSearch
+from stored import store_row
+
+WEIGHTS = (("AS", 3.0), ("EU", 1.0))
 
 
 def sweep_price(price: float, destination: str = "NRT", cabin: str = "business") -> Quote:
@@ -46,9 +50,63 @@ def test_live_search_result_is_written_beside_the_collapse(app):
     assert app.db.scalar("SELECT confirmed_one_way FROM sentinel_hit") == 1150.0
 
 
+def swept_ago(app, slot: sentinel.Slot, tried_s: int, swept_s: int | None = None) -> None:
+    """Notes that the slot was tried some seconds ago and last swept at the same or another age."""
+    t_swept = now() - (tried_s if swept_s is None else swept_s)
+    store_row(app, "sentinel_run", slot=slot.key, last_run=now() - tried_s, last_success=t_swept)
+
+
 def test_slots_rotate_so_the_stalest_runs_next(app):
     every_slot = sentinel.slots(app.settings)
-    first = sentinel.stalest_slot(app.db, every_slot)
-    sentinel.mark_run(app.db, first)
-    assert sentinel.stalest_slot(app.db, every_slot) != first
+    first = sentinel.next_slot(app.db, every_slot)
+    sentinel.mark_run(app.db, first, swept=True)
+    assert sentinel.next_slot(app.db, every_slot) != first
     assert len(every_slot) == 24
+
+
+def test_a_region_of_interest_is_swept_before_a_staler_slot_of_less_interest(app):
+    asia, europe = (sentinel.Slot("LAX", region, "economy", weight) for region, weight in WEIGHTS)
+    swept_ago(app, asia, tried_s=SECONDS_PER_HOUR)
+    swept_ago(app, europe, tried_s=2 * SECONDS_PER_HOUR)
+    assert sentinel.next_slot(app.db, [asia, europe]) == asia
+    swept_ago_again = 4 * SECONDS_PER_HOUR
+    app.db.execute(
+        "UPDATE sentinel_run SET last_success = ? WHERE slot = ?",
+        (now() - swept_ago_again, europe.key),
+    )
+    assert sentinel.next_slot(app.db, [asia, europe]) == europe
+
+
+def test_a_refused_slot_stays_the_stalest_and_is_passed_over_for_a_few_minutes(app):
+    refused, swept = sentinel.slots(app.settings)[:2]
+    swept_ago(app, swept, tried_s=SECONDS_PER_HOUR)
+    swept_ago(app, refused, tried_s=60, swept_s=2 * SECONDS_PER_HOUR)
+    assert sentinel.next_slot(app.db, [refused, swept]) == swept
+    assert sentinel.next_slot(app.db, [refused]) == refused
+    app.db.execute(
+        "UPDATE sentinel_run SET last_run = last_run - ?", (sentinel.RETRY_REFUSED_AFTER_S,)
+    )
+    assert sentinel.next_slot(app.db, [refused, swept]) == refused
+
+
+def test_a_refused_run_leaves_the_last_sweep_of_the_slot_as_it_was(app):
+    slot = sentinel.slots(app.settings)[0]
+    swept_ago(app, slot, tried_s=SECONDS_PER_HOUR)
+    sentinel.mark_run(app.db, slot, swept=False)
+    tried, swept = app.db.one("SELECT last_run, last_success FROM sentinel_run")
+    assert tried - swept >= SECONDS_PER_HOUR
+    sentinel.mark_run(app.db, slot, swept=True)
+    assert sentinel.oldest_sweep_age_s(app.db, [slot]) < 5
+
+
+def test_slots_take_the_weight_of_the_heaviest_group_watched_in_their_region(app):
+    store_row(app, "watch_group", name="Japan", role="destination", spec="NRT, KIX", weight=3.0)
+    store_row(app, "watch_group", name="Osaka", role="destination", spec="KIX", weight=2.0)
+    store_row(
+        app, "watch_group", name="Paris", role="destination", spec="CDG", weight=4.0, enabled=0
+    )
+    store_row(app, "watch_group", name="Home", role="origin", spec="SEA", weight=5.0)
+    interest = sentinel.interest_by_region(app)
+    weights = {slot.region: slot.weight for slot in sentinel.slots(app.settings, interest)}
+    assert interest == {"AS": 3.0}
+    assert (weights["AS"], weights["EU"], weights["NA"]) == (3.0, 1.0, 1.0)

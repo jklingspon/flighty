@@ -1,4 +1,4 @@
-"""Per-provider pacing with exponential backoff after refusals."""
+"""Per-provider pacing that slows within bounds after failures and backs off after a block."""
 
 import random
 import threading
@@ -7,17 +7,30 @@ import time
 JITTER_SHARE = 0.35
 FIRST_BACKOFF_S = 60
 MAX_BACKOFF_S = 3600
-FAILURES_BEFORE_BACKOFF = 3
+FAILURES_TOLERATED = 1
+SLOWER_AFTER_FAILURE = 1.5
+FASTER_AFTER_SUCCESS = 0.5
+MAX_STRETCH = 3.0
 
 
 class Throttle:
-    def __init__(self, min_interval_s: float) -> None:
+    """Spaces one provider's requests by an interval that repeated failures stretch."""
+
+    def __init__(self, min_interval_s: float, min_rest_s: float = 0.0) -> None:
         self.min_interval_s = min_interval_s
+        self.min_rest_s = min_rest_s
         self._lock = threading.Lock()
         self._next_allowed = 0.0
+        self._reserved_at = 0.0
         self._backoff_s = 0.0
-        self._consecutive_failures = 0
+        self._stretch = 1.0
+        self._failures_in_a_row = 0
         self.blocked_until = 0.0
+
+    @property
+    def interval_s(self) -> float:
+        """The spacing now in force, between the set interval and MAX_STRETCH times it."""
+        return self.min_interval_s * self._stretch
 
     def seconds_until_ready(self) -> float:
         with self._lock:
@@ -25,24 +38,35 @@ class Throttle:
         return max(0.0, ready_at - time.time())
 
     def reserve(self) -> None:
-        jitter = random.uniform(0, JITTER_SHARE * self.min_interval_s)
+        """Called as a request starts, so the next one waits a jittered interval from now."""
         with self._lock:
-            self._next_allowed = time.time() + self.min_interval_s + jitter
+            self._reserved_at = time.time()
+        self._space_from_last_request()
 
     def record_success(self) -> None:
         with self._lock:
             self._backoff_s = 0.0
-            self._consecutive_failures = 0
+            self._failures_in_a_row = 0
+            self._stretch = max(1.0, self._stretch * FASTER_AFTER_SUCCESS)
+            rested_at = time.time() + self.min_rest_s * self._stretch
+            self._next_allowed = max(self._next_allowed, rested_at)
 
     def record_failure(self) -> float:
-        """Back off once several requests in a row have failed."""
+        """Stretches the spacing once failures repeat and returns the interval now in force."""
         with self._lock:
-            self._consecutive_failures += 1
-            persistent = self._consecutive_failures >= FAILURES_BEFORE_BACKOFF
-        return self.record_block() if persistent else 0.0
+            self._failures_in_a_row += 1
+            if self._failures_in_a_row > FAILURES_TOLERATED:
+                self._stretch = min(MAX_STRETCH, self._stretch * SLOWER_AFTER_FAILURE)
+        self._space_from_last_request()
+        return self.interval_s
 
     def record_block(self) -> float:
         with self._lock:
             self._backoff_s = min(MAX_BACKOFF_S, max(FIRST_BACKOFF_S, self._backoff_s * 2))
             self.blocked_until = time.time() + self._backoff_s
             return self._backoff_s
+
+    def _space_from_last_request(self) -> None:
+        jitter = random.uniform(0, JITTER_SHARE * self.interval_s)
+        with self._lock:
+            self._next_allowed = self._reserved_at + self.interval_s + jitter

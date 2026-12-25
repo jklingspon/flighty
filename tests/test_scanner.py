@@ -1,5 +1,7 @@
+import itertools
 import queue
 import threading
+import time
 from dataclasses import replace
 
 import pytest
@@ -25,7 +27,7 @@ from flighty.scan.arms import (
     Arm,
 )
 from flighty.scan.ingest import ingest_quotes
-from flighty.scan.scanner import Scanner
+from flighty.scan.scanner import LANE_STALLED_AFTER_S, Scanner, lane_health
 from flighty.trip import Trip
 
 DEPART = "2099-03-10"
@@ -34,7 +36,37 @@ ARM_MONTH = days_from_today(60).strftime("%Y-%m")
 ADD_GROUP = "INSERT INTO watch_group(name, role, spec) VALUES (?, ?, ?)"
 TIMED_OUT = ProviderError("timed out")
 LANE_WAIT_S = 10
+REPEATED = 2
 HIDDEN_FARE = HiddenCityQuote("SAN", "SEA", "", DEPART, 60.0, 100.0, "AS", "")
+
+
+class TickingClock:
+    """A clock that is one second later at every reading."""
+
+    def __init__(self) -> None:
+        self._readings = itertools.count(1)
+
+    def time(self) -> float:
+        return float(next(self._readings))
+
+    def monotonic(self) -> float:
+        return time.monotonic()
+
+
+class RepeatedStep:
+    """A lane step that is idle or fails, and tells when it has run twice."""
+
+    def __init__(self, fails: bool) -> None:
+        self._fails = fails
+        self._runs = itertools.count(1)
+        self.ran_twice = threading.Event()
+
+    def __call__(self) -> bool:
+        if next(self._runs) == REPEATED:
+            self.ran_twice.set()
+        if self._fails:
+            raise RuntimeError("step failed")
+        return False
 
 
 def outcome_of(outcome):
@@ -151,6 +183,43 @@ def arm_record(app) -> tuple[int, int]:
 
 def lane_threads() -> list[threading.Thread]:
     return [thread for thread in threading.enumerate() if thread.name.startswith("flighty-")]
+
+
+def test_no_lane_reports_health_before_the_scanner_starts(app):
+    assert Scanner(app).lane_health() == []
+
+
+def test_started_lanes_report_recent_progress(lanes):
+    lanes.start()
+    health = lanes.lane_health()
+    assert {lane.lane for lane in health} == {
+        "google",
+        "google-explore",
+        "skiplagged",
+        "maintenance",
+    }
+    assert all(lane.ok and lane.quiet_s < LANE_STALLED_AFTER_S for lane in health)
+
+
+def test_a_lane_whose_steps_fail_makes_no_progress(lanes, monkeypatch):
+    failing = RepeatedStep(fails=True)
+    idle = RepeatedStep(fails=False)
+    monkeypatch.setattr(scanner_module, "IDLE_WAIT_S", 0)
+    monkeypatch.setattr(scanner_module, "time", TickingClock())
+    monkeypatch.setattr(lanes, "google_step", failing)
+    monkeypatch.setattr(lanes, "skiplagged_step", idle)
+    lanes.start()
+    assert failing.ran_twice.wait(LANE_WAIT_S)
+    assert idle.ran_twice.wait(LANE_WAIT_S)
+    lanes.stop()
+    quiet_s = {lane.lane: lane.quiet_s for lane in lanes.lane_health()}
+    assert quiet_s["google"] == max(quiet_s.values())
+    assert quiet_s["skiplagged"] < quiet_s["google"]
+
+
+def test_a_lane_is_stalled_after_a_quarter_of_an_hour_without_progress():
+    assert lane_health("google", LANE_STALLED_AFTER_S).ok
+    assert not lane_health("google", LANE_STALLED_AFTER_S + 1).ok
 
 
 def test_the_google_lane_is_idle_once_the_daily_budget_is_spent(app, google):

@@ -5,12 +5,14 @@ Explore prices serve as an index here. A collapse is confirmed by a live search 
 
 import random
 import statistics
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from flighty.app import App
-from flighty.clock import SECONDS_PER_HOUR, days_from_today, now
+from flighty.clock import SECONDS_PER_HOUR, SECONDS_PER_MINUTE, days_from_today, now
 from flighty.config import Settings
 from flighty.db import Database, insert_into, named, placeholders
+from flighty.geo.groups import load_groups
 from flighty.providers import ECONOMY, Quote, cheapest
 from flighty.scan.jobs import FinishedSearch
 from flighty.trip import ONE_WAY, ROUND_TRIP
@@ -23,6 +25,9 @@ COLLAPSE_RATIO = 0.5
 LONG_HAUL_KM = 4000
 FLOOR_USD_PER_KM = {ECONOMY: 0.012, "business": 0.045}
 REPEAT_AFTER_S = 12 * SECONDS_PER_HOUR
+RETRY_REFUSED_AFTER_S = 5 * SECONDS_PER_MINUTE
+UNWEIGHTED = 1.0
+NEVER = 0
 SENTINEL_TAG = "sentinel:"
 STORE_PRICE = insert_into(
     "sentinel_price", ("origin", "destination", "cabin", "seen_at", "depart_date", "price")
@@ -51,18 +56,38 @@ DROP_PRICES_OUT_OF_USE = (
     "(PARTITION BY origin, destination, cabin ORDER BY seen_at DESC) AS recency "
     "FROM sentinel_price) WHERE recency > ?)"
 )
+MARK_RUN = (
+    "INSERT INTO sentinel_run(slot, last_run, last_success) VALUES (:slot, :now, :swept_at) "
+    "ON CONFLICT(slot) DO UPDATE SET last_run = excluded.last_run, "
+    "last_success = MAX(last_success, excluded.last_success)"
+)
 SweptRoute = tuple[str, str, str]
 
 
 @dataclass(frozen=True)
 class Slot:
+    """One origin, region and cabin to sweep. The weight is the interest in the region."""
+
     origin: str
     region: str
     cabin: str
+    weight: float = UNWEIGHTED
 
     @property
     def key(self) -> str:
         return f"{self.origin}|{self.region}|{self.cabin}"
+
+
+@dataclass(frozen=True)
+class SlotRun:
+    last_run: int
+    last_success: int
+
+    def was_refused_since(self, moment: int) -> bool:
+        return self.last_run > max(self.last_success, moment)
+
+
+NEVER_RUN = SlotRun(NEVER, NEVER)
 
 
 @dataclass(frozen=True)
@@ -72,28 +97,48 @@ class Collapse:
     reason: str
 
 
-def slots(settings: Settings) -> list[Slot]:
+def slots(settings: Settings, region_weights: Mapping[str, float] | None = None) -> list[Slot]:
+    """Every slot of the sentinel origins, weighted by the interest in its region when given."""
     origins = [code.strip() for code in settings.get("sentinel.origins").split(",") if code.strip()]
+    weights = region_weights or {}
     return [
-        Slot(origin, region, cabin) for origin in origins for region in REGIONS for cabin in CABINS
+        Slot(origin, region, cabin, weights.get(region, UNWEIGHTED))
+        for origin in origins
+        for region in REGIONS
+        for cabin in CABINS
     ]
 
 
-def stalest_slot(db: Database, candidates: list[Slot]) -> Slot | None:
-    last_runs = _last_runs(db)
+def interest_by_region(app: App) -> dict[str, float]:
+    """The weight of the heaviest enabled destination group that has an airport in each region."""
+    weights: dict[str, float] = {}
+    for group in load_groups(app.db, app.index, role="destination"):
+        regions = {app.index.get(code).continent for code in group.airports if group.enabled}
+        for region in regions:
+            weights[region] = max(weights.get(region, UNWEIGHTED), group.weight)
+    return weights
 
-    def last_run(slot: Slot) -> int:
-        return last_runs.get(slot.key, 0)
 
-    return min(candidates, key=last_run, default=None)
+def next_slot(db: Database, candidates: list[Slot]) -> Slot | None:
+    """The slot whose last sweep is oldest for its weight, passing over one refused just now."""
+    runs = _runs(db)
+    moment = now()
+
+    def urgency(slot: Slot) -> float:
+        return slot.weight * (moment - runs.get(slot.key, NEVER_RUN).last_success)
+
+    def is_rested(slot: Slot) -> bool:
+        run = runs.get(slot.key, NEVER_RUN)
+        return not run.was_refused_since(moment - RETRY_REFUSED_AFTER_S)
+
+    rested = [slot for slot in candidates if is_rested(slot)]
+    return max(rested or candidates, key=urgency, default=None)
 
 
-def mark_run(db: Database, slot: Slot) -> None:
-    db.execute(
-        "INSERT INTO sentinel_run(slot, last_run) VALUES (?, ?) "
-        "ON CONFLICT(slot) DO UPDATE SET last_run = excluded.last_run",
-        (slot.key, now()),
-    )
+def mark_run(db: Database, slot: Slot, swept: bool) -> None:
+    """Notes that the slot was tried now, and that it was swept when the request succeeded."""
+    moment = now()
+    db.execute(MARK_RUN, {"slot": slot.key, "now": moment, "swept_at": moment if swept else NEVER})
 
 
 def random_departure(settings: Settings) -> str:
@@ -126,11 +171,13 @@ def record(db: Database, search: FinishedSearch) -> None:
     db.execute(KEEP_LOWEST_CONFIRMED[best.kind], confirmed)
 
 
-def oldest_run_age_s(db: Database, candidates: list[Slot]) -> int | None:
-    last_runs = _last_runs(db)
-    if any(slot.key not in last_runs for slot in candidates) or not candidates:
+def oldest_sweep_age_s(db: Database, candidates: list[Slot]) -> int | None:
+    """Seconds since the stalest slot was last swept, once every slot has been."""
+    runs = _runs(db)
+    sweeps = [runs.get(slot.key, NEVER_RUN).last_success for slot in candidates]
+    if NEVER in sweeps or not sweeps:
         return None
-    return now() - min(last_runs[slot.key] for slot in candidates)
+    return now() - min(sweeps)
 
 
 def forget_prices_out_of_use(db: Database) -> None:
@@ -138,9 +185,9 @@ def forget_prices_out_of_use(db: Database) -> None:
     db.execute(DROP_PRICES_OUT_OF_USE, (HISTORY_USED,))
 
 
-def _last_runs(db: Database) -> dict[str, int]:
-    rows = db.query("SELECT slot, last_run FROM sentinel_run")
-    return {row["slot"]: row["last_run"] for row in rows}
+def _runs(db: Database) -> dict[str, SlotRun]:
+    rows = db.query("SELECT slot, last_run, last_success FROM sentinel_run")
+    return {row["slot"]: SlotRun(row["last_run"], row["last_success"]) for row in rows}
 
 
 def _swept_route(quote: Quote) -> SweptRoute:

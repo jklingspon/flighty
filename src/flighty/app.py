@@ -18,6 +18,7 @@ from flighty.providers.travelpayouts import Travelpayouts
 
 SKIPLAGGED_INTERVAL_S = 20.0
 EXPLORE_INTERVAL_S = 20.0
+EXPLORE_REST_S = 5.0
 TRAVELPAYOUTS_INTERVAL_S = 2.0
 
 
@@ -59,7 +60,7 @@ def build_app(env: Env) -> App:
         travelpayouts=Travelpayouts(env.travelpayouts_token, currency),
         throttles={
             "google": Throttle(settings.get("scan.min_interval_s")),
-            "google-explore": Throttle(EXPLORE_INTERVAL_S),
+            "google-explore": Throttle(EXPLORE_INTERVAL_S, EXPLORE_REST_S),
             "skiplagged": Throttle(SKIPLAGGED_INTERVAL_S),
             "travelpayouts": Throttle(TRAVELPAYOUTS_INTERVAL_S),
         },

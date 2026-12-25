@@ -4,6 +4,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from flighty.analysis import audit
 from flighty.analysis.audit import AuditedFare
@@ -42,6 +43,7 @@ MAX_THROTTLE_WAIT_S = 2.0
 STOP_WAIT_S = 10.0
 ARM_REFRESH_S = 600
 EXPLORE_TURNS_PER_ARM = 3
+LANE_STALLED_AFTER_S = 900.0
 SEARCH_RECORDERS = (
     sentinel.record,
     hunts.record,
@@ -49,7 +51,17 @@ SEARCH_RECORDERS = (
     hidden_trips.record,
     way_back.record,
 )
+WORKED, IDLE, FAILED = "worked", "idle", "failed"
 Step = Callable[[], bool]
+
+
+@dataclass(frozen=True)
+class LaneHealth:
+    """How long ago a lane last finished a step or a wait for its provider."""
+
+    lane: str
+    quiet_s: float
+    ok: bool
 
 
 class Scanner:
@@ -63,6 +75,7 @@ class Scanner:
         self._arms_lock = threading.Lock()
         self._maintenance = Maintenance(app)
         self._explore_turns = 0
+        self._t_last_progress: dict[str, float] = {}
 
     def start(self) -> None:
         steps = {
@@ -72,6 +85,7 @@ class Scanner:
             "maintenance": self._maintenance.step,
         }
         for name, step in steps.items():
+            self._t_last_progress[name] = time.time()
             lane = threading.Thread(
                 target=self._run_lane, args=(name, step), name=f"flighty-{name}", daemon=True
             )
@@ -93,6 +107,12 @@ class Scanner:
 
     def arm_count(self) -> int:
         return len(self._current_arms())
+
+    def lane_health(self) -> list[LaneHealth]:
+        """Every started lane with the time since it last made progress."""
+        t_now = time.time()
+        progress = dict(self._t_last_progress)
+        return [lane_health(lane, t_now - t_last) for lane, t_last in progress.items()]
 
     def google_step(self) -> bool:
         app = self._app
@@ -142,8 +162,12 @@ class Scanner:
             wait_s = throttle.seconds_until_ready() if throttle else 0.0
             if wait_s > 0:
                 self._stop.wait(min(wait_s, MAX_THROTTLE_WAIT_S))
+                self._t_last_progress[name] = time.time()
                 continue
-            if not _did_work(step):
+            outcome = _outcome(step)
+            if outcome is not FAILED:
+                self._t_last_progress[name] = time.time()
+            if outcome is not WORKED:
                 self._stop.wait(IDLE_WAIT_S)
 
     def _current_arms(self) -> list[Arm]:
@@ -184,7 +208,8 @@ class Scanner:
 
     def _run_sentinel(self) -> bool:
         app = self._app
-        slot = sentinel.stalest_slot(app.db, sentinel.slots(app.settings))
+        weighted_slots = sentinel.slots(app.settings, sentinel.interest_by_region(app))
+        slot = sentinel.next_slot(app.db, weighted_slots)
         if slot is None:
             return False
         request = ExploreRequest(
@@ -195,7 +220,7 @@ class Scanner:
             slot.cabin,
         )
         findings = self._prober.run(explore_probe(app, request, "sentinel"))
-        sentinel.mark_run(app.db, slot)
+        sentinel.mark_run(app.db, slot, swept=findings is not None)
         if findings is None:
             return True
         for collapse in sentinel.judge_sweep(app, findings.quotes):
@@ -249,13 +274,17 @@ class Scanner:
         jobs.finish_job(app.db, job.id, findings is not None)
 
 
-def _did_work(step: Step) -> bool:
-    """A failing step is logged and counts as idle, so one error cannot end its lane."""
+def lane_health(lane: str, quiet_s: float) -> LaneHealth:
+    return LaneHealth(lane, quiet_s, ok=quiet_s <= LANE_STALLED_AFTER_S)
+
+
+def _outcome(step: Step) -> str:
+    """A failing step is logged and its lane goes on, so one error cannot end the lane."""
     try:
-        return bool(step())
+        return WORKED if step() else IDLE
     except Exception:
         logger.exception("lane step failed")
-        return False
+        return FAILED
 
 
 def _starts_abroad(tag: str) -> bool:

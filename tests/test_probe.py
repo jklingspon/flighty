@@ -114,22 +114,23 @@ def test_a_long_error_is_cut_before_it_is_stored(app):
     assert logged(app)[0].error == "x" * MAX_ERROR_CHARS
 
 
-def test_two_failures_in_a_row_leave_the_provider_open_and_the_third_backs_off(app):
-    app.google = ScriptedProvider(TIMED_OUT, TIMED_OUT, TIMED_OUT)
+def test_failures_slow_the_provider_down_without_blocking_it(app):
+    app.throttles["google"] = Throttle(10.0)
+    app.google = ScriptedProvider(TIMED_OUT, TIMED_OUT, TIMED_OUT, TIMED_OUT)
     prober = Prober(app)
-    prober.run(search(app))
-    prober.run(search(app))
-    assert app.throttles["google"].seconds_until_ready() == 0
-    prober.run(search(app))
-    assert app.throttles["google"].seconds_until_ready() > 0
-
-
-def test_a_success_between_failures_starts_the_count_again(app):
-    app.google = ScriptedProvider(TIMED_OUT, TIMED_OUT, NOTHING, TIMED_OUT, TIMED_OUT)
-    prober = Prober(app)
-    for _ in range(5):
+    for _ in range(4):
         prober.run(search(app))
-    assert app.throttles["google"].seconds_until_ready() == 0
+    assert app.throttles["google"].interval_s == 30.0
+    assert app.throttles["google"].blocked_until == 0
+
+
+def test_a_success_after_failures_speeds_the_provider_up_again(app):
+    app.throttles["google"] = Throttle(10.0)
+    app.google = ScriptedProvider(TIMED_OUT, TIMED_OUT, TIMED_OUT, NOTHING)
+    prober = Prober(app)
+    for _ in range(4):
+        prober.run(search(app))
+    assert app.throttles["google"].interval_s == 11.25
 
 
 def test_a_refusal_backs_off_at_once_and_is_logged_as_a_block(app):

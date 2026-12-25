@@ -276,7 +276,8 @@ CREATE INDEX IF NOT EXISTS sentinel_price_route
 
 CREATE TABLE IF NOT EXISTS sentinel_run (
     slot TEXT PRIMARY KEY,
-    last_run INTEGER NOT NULL
+    last_run INTEGER NOT NULL,
+    last_success INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS sentinel_hit (
