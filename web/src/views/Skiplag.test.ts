@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { fakeApi, rejection, unanswered } from '../test/fakeApi';
-import { hiddenCityFare, throwaway } from '../test/fixtures';
+import { gatewayTrip, hiddenCityFare, throwaway } from '../test/fixtures';
 import {
   alerts,
   bodyRows,
@@ -32,7 +32,11 @@ const SALT_LAKE = hiddenCityFare({
 });
 
 async function renderFares(): Promise<HTMLElement> {
-  fakeApi({ 'GET skiplag': () => [DENVER, SALT_LAKE], 'GET throwaways': () => [throwaway()] });
+  fakeApi({
+    'GET skiplag': () => [DENVER, SALT_LAKE],
+    'GET gateway-trips': () => [gatewayTrip()],
+    'GET throwaways': () => [throwaway()],
+  });
   render(Skiplag);
   await screen.findByText('Salt Lake City');
   return pane('hidden-city fares');
@@ -40,18 +44,32 @@ async function renderFares(): Promise<HTMLElement> {
 
 describe('Skiplag', () => {
   it('frames its panes and the risks before any answer arrives', () => {
-    fakeApi({ 'GET skiplag': unanswered, 'GET throwaways': unanswered });
+    fakeApi({
+      'GET skiplag': unanswered,
+      'GET gateway-trips': unanswered,
+      'GET throwaways': unanswered,
+    });
     render(Skiplag);
     const titles = screen.getAllByRole('heading').map(textOf);
-    expect(titles).toEqual(['hidden-city fares', 'throwaway round trips', 'risks']);
+    expect(titles).toEqual([
+      'hidden-city fares',
+      'other gateways',
+      'throwaway round trips',
+      'risks',
+    ]);
     expect(textOf(pane('risks'))).toContain('Carry-on only.');
     expect(alerts()).toEqual([]);
   });
 
-  it('says so when neither kind of fare has been found', async () => {
-    fakeApi({ 'GET skiplag': () => [], 'GET throwaways': () => [] });
+  it('says so when no kind of fare has been found', async () => {
+    fakeApi({
+      'GET skiplag': () => [],
+      'GET gateway-trips': () => [],
+      'GET throwaways': () => [],
+    });
     render(Skiplag);
     await screen.findByText('No hidden-city fares found yet.');
+    expect(textOf(pane('other gateways'))).toContain('No other gateway beats your home airports');
     expect(textOf(pane('throwaway round trips'))).toContain('None found yet.');
   });
 
@@ -109,9 +127,26 @@ describe('Skiplag', () => {
     ]);
   });
 
+  it('prices a trip from another gateway with both tickets and the best fare from home', async () => {
+    await renderFares();
+    const gateways = pane('other gateways');
+    const [row] = bodyRows(gateways);
+    const cells = cellTexts(row);
+    expect(cells[0]).toBe('SEA > DUB $543');
+    expect(cells[5]).toContain('LAX > SEA $90');
+    expect(cells[6]).toContain('LAX $774');
+    expect(cells.slice(7, 9)).toEqual(['$141', '$633']);
+    const links = within(row).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      'https://example.com/long',
+      'https://example.com/leg',
+    ]);
+  });
+
   it('reports each failed request in its own pane', async () => {
     fakeApi({
       'GET skiplag': rejection(502, 'skiplagged is unreachable'),
+      'GET gateway-trips': () => [],
       'GET throwaways': () => [],
     });
     render(Skiplag);

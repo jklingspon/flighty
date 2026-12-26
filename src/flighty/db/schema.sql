@@ -372,6 +372,25 @@ CREATE TABLE IF NOT EXISTS hidden_trip (
     PRIMARY KEY (skiplag_id, nights)
 );
 
+CREATE TABLE IF NOT EXISTS gateway_fare (
+    id INTEGER PRIMARY KEY,
+    gateway TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    depart_date TEXT NOT NULL,
+    return_date TEXT NOT NULL,
+    swept_price REAL NOT NULL,
+    seen_at INTEGER NOT NULL,
+    price REAL,
+    carrier TEXT,
+    link TEXT NOT NULL DEFAULT '',
+    leg_price REAL,
+    leg_origin TEXT NOT NULL DEFAULT '',
+    leg_carrier TEXT,
+    leg_link TEXT NOT NULL DEFAULT '',
+    searched_at INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (gateway, destination, depart_date, return_date)
+);
+
 CREATE TABLE IF NOT EXISTS flight (
     id INTEGER PRIMARY KEY,
     origin TEXT NOT NULL,

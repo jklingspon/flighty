@@ -4,6 +4,7 @@ import type {
   ChainSolution,
   Deal,
   Fare,
+  GatewayTrip,
   Group,
   HiddenCityBoard,
   HiddenCityFare,
@@ -246,6 +247,38 @@ export function hiddenCityTrip(overrides: Partial<HiddenCityTrip> = {}): HiddenC
     back_airline: 'Frontier',
     back_t_depart: '18:40',
     back_flight_numbers: 'F9 501',
+    ...overrides,
+  };
+}
+
+export function gatewayTrip(overrides: Partial<GatewayTrip> = {}): GatewayTrip {
+  return {
+    gateway: 'SEA',
+    destination: 'DUB',
+    city: 'Dublin',
+    country: 'Ireland',
+    depart_date: '2026-04-10',
+    return_date: '2026-04-20',
+    nights: 10,
+    price: 543,
+    airline: 'Icelandair',
+    link: 'https://example.com/long',
+    leg: {
+      origin: 'LAX',
+      depart_date: '2026-04-09',
+      return_date: '2026-04-21',
+      price: 90,
+      airline: 'Alaska',
+      link: 'https://example.com/leg',
+    },
+    total: 633,
+    saving: 141,
+    from_home: {
+      origin: 'LAX',
+      depart_date: '2026-05-03',
+      return_date: '2026-05-12',
+      price: 774,
+    },
     ...overrides,
   };
 }

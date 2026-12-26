@@ -185,7 +185,8 @@ The cheapest order of a trip with several stops (see CHAINS).
 
 ![Skiplag view](docs/screenshots/skiplag.png)
 
-Hidden-city fares, and round trips that cost less than the one-way on the same day.
+Hidden-city fares, round trips from other gateways that beat your home airports (see OTHER
+GATEWAYS), and round trips that cost less than the one-way on the same day.
 
 ### 6 Setup
 
@@ -417,6 +418,22 @@ hidden-city fares with the largest saving. For stays of 4 and 7 nights it search
 the layover city back to your origins and the ordinary round trip on the same dates. The Feed
 lists a pair when it costs at least 15% and $40 less than that round trip.
 
+## OTHER GATEWAYS
+
+A long flight can cost less from another airport of the country, even with a separate ticket to get
+there. flighty sweeps the round trips abroad from the airports in `positioning.gateways` through
+Kiwi, at a quarter of the weight of a sweep from home.
+
+Every 15 minutes it adds the typical price of the flight from home to each swept fare and compares
+the sum with the cheapest round trip from home on any dates. For the 3 largest savings it searches
+both tickets on Google. The flight to the gateway leaves the day before the long flight, and the
+flight home leaves the day after the return date.
+
+The Skiplag view lists a trip when the two live prices together are at least 15% and $75 below the
+best fare from home. The total leaves out bag fees and the two nights at the gateway. A missed
+connection is at the traveller's cost. A price collapse from a gateway is alerted only when it beats
+home in the same way, by any amount.
+
 ## CHAINS
 
 The chain builder takes a home airport set, a list of stops with minimum and maximum nights, and a
@@ -526,6 +543,7 @@ All settings are edited in the Setup view or through `PUT /api/settings`.
 | `sentinel.gateways` | 4 | Airports of each destination group that the Skiplagged sweep covers. |
 | `hunt.searches_per_round` | 12 | Searches per hunt round. |
 | `split.hubs` | 20 hubs | Hubs tried for split tickets. |
+| `positioning.gateways` | SFO, LAS, PHX, SEA, JFK | Airports whose fares abroad are compared with yours. Empty turns this off. |
 | `tips.enabled` | true | Reads published deals. |
 | `tips.feeds`, `tips.pages`, `tips.bluesky`, `tips.news_feeds` | see `config.py` | Sources of published deals. |
 | `tips.keywords` | Orange County, Southern California | Extra phrases that mark a post as local. |
@@ -550,6 +568,7 @@ of every request and response is served at `/api/openapi.json`.
 | `GET /api/collapses` | Sentinel hits. |
 | `GET /api/hunts` | Cheapest date pairs and split plans of each watch rule. |
 | `GET /api/hidden-city`, `GET /api/skiplag`, `GET /api/throwaways` | Hidden-city trips, hidden-city one-ways, round trips cheaper than a one-way. |
+| `GET /api/gateway-trips` | Trips from other gateways that beat the fares from home. |
 | `GET /api/tips`, `GET /api/recall` | Published deals and the recall table. |
 | `GET /api/system` | Source health, audit, scheduler and model state. |
 | `GET /api/airports` | Airport search. |

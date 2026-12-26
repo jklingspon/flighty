@@ -45,6 +45,7 @@ DEFAULT_SETTINGS: dict[str, SettingValue] = {
         "NRT, HND, KIX, ICN, TPE, HKG, MNL, BKK, SIN, KUL, "
         "LHR, DUB, MAD, LIS, IST, DOH, DXB, BOG, PTY, LIM"
     ),
+    "positioning.gateways": "SFO, LAS, PHX, SEA, JFK",
     "tips.enabled": True,
     "tips.feeds": (
         "https://www.theflightdeal.com/feed/, "

@@ -5,11 +5,12 @@ from flighty.clock import days_from_today
 from flighty.geo import CONTINENT_NAMES
 from flighty.geo.groups import load_groups
 from flighty.providers import AreaRequest
-from flighty.scan import sentinel
+from flighty.scan import positioning, sentinel
 from flighty.scan.sentinel import UNWEIGHTED, Slot
 from flighty.trip import ECONOMY, KINDS, ROUND_TRIP
 
 CONTINENT_PRIORITY = 4.0
+GATEWAY_SHARE = 0.25
 BUSINESS = "business"
 
 
@@ -30,6 +31,20 @@ def slots(app: App) -> list[Slot]:
         if sentinel.is_long_haul(app, slot.origin, slot.target)
     ]
     return economy + business
+
+
+def gateway_slots(app: App) -> list[Slot]:
+    """Economy round trips abroad from the other gateways, swept less often than from home."""
+    abroad = {
+        area: weight
+        for area, weight in (_continent_weights(app) | _watched_area_weights(app)).items()
+        if area not in app.index and area != CONTINENT_NAMES["NA"]
+    }
+    return [
+        Slot(gateway, area, ECONOMY, weight * GATEWAY_SHARE, ROUND_TRIP)
+        for gateway in positioning.gateways(app)
+        for area, weight in abroad.items()
+    ]
 
 
 def request_for(app: App, slot: Slot) -> AreaRequest:

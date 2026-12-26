@@ -14,6 +14,7 @@ from flighty.api.boards import (
 from flighty.api.context import ModelRouter, RunningApp, RunningScanner
 from flighty.api.deal_board import deal_board
 from flighty.api.hidden_city import hidden_city_board, skiplag_board
+from flighty.api.other_gateways import gateway_board
 from flighty.api.route_detail import route_detail
 from flighty.api.status import overview_counts, system_status
 from flighty.api.watching import hunt_progress
@@ -61,6 +62,11 @@ def skiplag(app: RunningApp, limit: int = 200) -> list[schemas.HiddenCityFare]:
 @router.get("/api/throwaways")
 def throwaways(app: RunningApp, limit: int = 100) -> list[schemas.Throwaway]:
     return throwaway_board(app, limit)
+
+
+@router.get("/api/gateway-trips")
+def gateway_trips(app: RunningApp) -> list[schemas.GatewayTrip]:
+    return gateway_board(app)
 
 
 @router.get("/api/hunts")

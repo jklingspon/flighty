@@ -28,6 +28,7 @@ from flighty.scan import (
     hunts,
     intake,
     jobs,
+    positioning,
     sentinel,
     split,
     way_back,
@@ -71,6 +72,7 @@ SEARCH_RECORDERS = (
     split.record,
     hidden_trips.record,
     way_back.record,
+    positioning.record,
 )
 WORKED, IDLE, FAILED = "worked", "idle", "failed"
 Step = Callable[[], bool]
@@ -184,13 +186,19 @@ class Scanner:
         app = self._app
         if not app.settings.get("scan.enabled"):
             return False
-        slot = sentinel.next_slot(app.db, area_sweep.slots(app))
+        home_slots, gateway_slots = area_sweep.slots(app), area_sweep.gateway_slots(app)
+        slot = sentinel.next_slot(app.db, home_slots + gateway_slots)
         if slot is None:
             return False
         findings = self._sweep(slot, area_probe(app, area_sweep.request_for(app, slot), "sentinel"))
         if findings is None:
             return True
-        self._raise_collapses(_one_per_route(findings.quotes))
+        cheapest_dates = _one_per_route(findings.quotes)
+        if slot in gateway_slots:
+            positioning.store_sweep(app, cheapest_dates)
+            self._raise_collapses(positioning.beating_home(app, cheapest_dates))
+            return True
+        self._raise_collapses(cheapest_dates)
         if slot.cabin == ECONOMY:
             intake.absorb(app, findings)
         return True
@@ -336,8 +344,14 @@ class Scanner:
         for record in SEARCH_RECORDERS:
             record(app.db, search)
         flight_log.record(app.db, findings.flights, now())
-        if job.request.cabin == ECONOMY and not _starts_abroad(job.tag):
+        if job.request.cabin == ECONOMY and not self._starts_elsewhere(job):
             intake.absorb(app, findings)
+
+    def _starts_elsewhere(self, job: jobs.SearchJob) -> bool:
+        """The fares of these searches do not leave from home, so they are no deals."""
+        if job.tag.startswith(sentinel.SENTINEL_TAG):
+            return job.request.origins[0] in positioning.gateways(self._app)
+        return _starts_abroad(job.tag) or positioning.is_gateway_ticket(job.tag)
 
     def _record_audit(self, audited: AuditedFare, findings: Findings) -> None:
         live_price = best_price(findings, audited.trip.origin, audited.trip.destination)

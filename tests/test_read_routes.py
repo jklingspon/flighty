@@ -54,7 +54,17 @@ def test_the_radar_reads_its_origins_from_the_enabled_origin_groups(app, client)
 
 
 def test_every_board_of_an_empty_database_is_empty(client):
-    empty_lists = ("deals", "radar", "skiplag", "throwaways", "hunts", "best-now", "tips", "rules")
+    empty_lists = (
+        "deals",
+        "radar",
+        "skiplag",
+        "throwaways",
+        "gateway-trips",
+        "hunts",
+        "best-now",
+        "tips",
+        "rules",
+    )
     for board in empty_lists:
         assert client.get(f"/api/{board}").json() == []
     assert client.get("/api/hidden-city").json() == {"trips": [], "one_ways": []}

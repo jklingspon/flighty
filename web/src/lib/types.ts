@@ -202,6 +202,30 @@ type HiddenCityTrip = HiddenCityFare & {
 
 export type HiddenCityBoard = { trips: HiddenCityTrip[]; one_ways: HiddenCityFare[] };
 
+export type GatewayTrip = {
+  gateway: string;
+  destination: string;
+  city: string;
+  country: string;
+  depart_date: string;
+  return_date: string;
+  nights: number;
+  price: number;
+  airline: string;
+  link: string;
+  leg: {
+    origin: string;
+    depart_date: string;
+    return_date: string;
+    price: number;
+    airline: string;
+    link: string;
+  };
+  total: number;
+  saving: number;
+  from_home: { origin: string; depart_date: string; return_date: string; price: number };
+};
+
 export type Airport = { iata: string; lat: number; lon: number };
 
 export type GroupRole = 'origin' | 'destination';

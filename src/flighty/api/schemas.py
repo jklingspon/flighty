@@ -244,6 +244,43 @@ class HiddenCityBoard(BaseModel):
     one_ways: list[HiddenCityFare]
 
 
+class GatewayLeg(BaseModel):
+    """The round trip between home and the gateway."""
+
+    origin: str
+    depart_date: str
+    return_date: str
+    price: float
+    airline: str
+    link: str
+
+
+class HomeFare(BaseModel):
+    """The cheapest round trip from home, on its own dates."""
+
+    origin: str
+    depart_date: str
+    return_date: str
+    price: float
+
+
+class GatewayTrip(BaseModel):
+    gateway: str
+    destination: str
+    city: str
+    country: str
+    depart_date: str
+    return_date: str
+    nights: int
+    price: float
+    airline: str
+    link: str
+    leg: GatewayLeg
+    total: float
+    saving: float
+    from_home: HomeFare
+
+
 class AirportMatch(BaseModel):
     iata: str
     city: str

@@ -1,11 +1,13 @@
 <script lang="ts">
   import Panel from '../components/Panel.svelte';
+  import GatewayTripsPanel from './skiplag/GatewayTripsPanel.svelte';
   import HiddenCityFaresPanel from './skiplag/HiddenCityFaresPanel.svelte';
   import ThrowawaysPanel from './skiplag/ThrowawaysPanel.svelte';
 </script>
 
 <div class="layout">
   <HiddenCityFaresPanel />
+  <GatewayTripsPanel />
   <ThrowawaysPanel />
   <Panel title="risks">
     <ul>
@@ -16,7 +18,12 @@
         Airlines forbid this in their contract of carriage and can close loyalty accounts over
         repeat use.
       </li>
-      <li>Prices here come from Skiplagged and are confirmed on its site at booking time.</li>
+      <li>
+        Two separate tickets carry no protection. A missed connection at a gateway is at your cost.
+      </li>
+      <li>
+        Hidden-city prices come from Skiplagged and are confirmed on its site at booking time.
+      </li>
       <li>
         Skipping the return of a throwaway round trip breaks the same contract terms, and the
         outbound must be flown first.
@@ -28,7 +35,7 @@
 <style>
   .layout {
     display: grid;
-    grid-template-rows: minmax(0, 1fr) minmax(0, 0.6fr) auto;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 0.7fr) minmax(0, 0.6fr) auto;
     gap: var(--gap);
     height: 100%;
   }

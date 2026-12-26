@@ -92,6 +92,33 @@ class Skiplag(TableRow):
 
 
 @dataclass(frozen=True)
+class GatewayFare(TableRow):
+    """A round trip from a gateway as swept, with the live prices of it and of its leg."""
+
+    TABLE: ClassVar[str] = "gateway_fare"
+
+    id: int
+    gateway: str
+    destination: str
+    depart_date: str
+    return_date: str
+    swept_price: float
+    seen_at: int
+    price: float | None
+    carrier: str | None
+    link: str
+    leg_price: float | None
+    leg_origin: str
+    leg_carrier: str | None
+    leg_link: str
+    searched_at: int
+
+    @property
+    def trip(self) -> Trip:
+        return Trip(self.gateway, self.destination, self.depart_date, self.return_date)
+
+
+@dataclass(frozen=True)
 class Flight(TableRow):
     TABLE: ClassVar[str] = "flight"
 

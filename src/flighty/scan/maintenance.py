@@ -17,7 +17,16 @@ from flighty.learn.calibration import calibrate_latest
 from flighty.learn.model import train_and_save
 from flighty.providers import HORIZON_SOURCE, ProviderError
 from flighty.providers.google import MAX_AIRPORTS_PER_SIDE
-from flighty.scan import flight_log, hidden_trips, hunts, jobs, sentinel, split, way_back
+from flighty.scan import (
+    flight_log,
+    hidden_trips,
+    hunts,
+    jobs,
+    positioning,
+    sentinel,
+    split,
+    way_back,
+)
 from flighty.scan.arms import EXPLORE_LANE
 from flighty.scan.ingest import ingest_quotes
 from flighty.tips.reader import pull_tips
@@ -31,6 +40,7 @@ TIPS_INTERVAL_S = 120
 WATCHDOG_INTERVAL_S = 60
 HUNT_INTERVAL_S = 120
 HIDDEN_TRIP_INTERVAL_S = 900
+POSITIONING_INTERVAL_S = 15 * SECONDS_PER_MINUTE
 WAY_BACK_INTERVAL_S = 10 * SECONDS_PER_MINUTE
 TRAVELPAYOUTS_INTERVAL_S = 6 * SECONDS_PER_HOUR
 WATCHED_SOURCES = ("google", EXPLORE_LANE, "skiplagged", HORIZON_SOURCE)
@@ -62,6 +72,7 @@ class Maintenance:
             ("watchdog", WATCHDOG_INTERVAL_S, self.check_silence),
             ("hunts", HUNT_INTERVAL_S, self.advance_hunts),
             ("hidden", HIDDEN_TRIP_INTERVAL_S, self.price_hidden_trips),
+            ("positioning", POSITIONING_INTERVAL_S, self.price_gateway_trips),
             ("ways back", WAY_BACK_INTERVAL_S, self.price_ways_back),
             ("audit", SECONDS_PER_HOUR, self.queue_audit),
             ("recall", SECONDS_PER_HOUR, self.judge_recall),
@@ -114,6 +125,10 @@ class Maintenance:
         app = self._app
         hidden_trips.forget_stale(app.db)
         hidden_trips.advance(app.db, tuple(self._origins()), app.settings.get("trip.max_stops"))
+
+    def price_gateway_trips(self) -> None:
+        positioning.forget_stale(self._app.db)
+        positioning.advance(self._app)
 
     def price_ways_back(self) -> None:
         app = self._app
