@@ -16,10 +16,11 @@ from flighty.analysis.deals import SELECT_DEAL, load_deal
 from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.config import Settings
 from flighty.db import Database
-from flighty.db.rows import Deal, SentinelHit
+from flighty.db.rows import Booking, Deal, SentinelHit
 from flighty.geo import AirportIndex
 from flighty.links import booking_link, search_link
 from flighty.providers import Quote
+from flighty.scan import bookings
 from flighty.trip import Trip
 
 if TYPE_CHECKING:
@@ -147,6 +148,19 @@ class Alerter:
         link = search_link(hit.trip, self._currency())
         self._announce([Embed(title=title, url=link, description=text, color=COLLAPSE_COLOR)])
         self._notify_phone(title, text, link)
+
+    def announce_cheaper_booking(self, booking: Booking) -> None:
+        price = bookings.usable_price(booking)
+        title = (
+            f"Cheaper now {booking.origin} to {booking.destination} "
+            f"${price:.0f}, you paid ${booking.paid:.0f}"
+        )
+        trip = f"{booking.name}, {booking.cabin}, {_kind_and_dates(booking.trip)}."
+        text = f"{trip} {_what_to_do(booking)}"
+        link = booking_link(booking.link, booking.trip, self._currency())
+        self._announce([Embed(title=title, url=link, description=text, color=RULE_COLOR)])
+        self._notify_phone(title, text, link)
+        bookings.mark_alerted(self._db, booking)
 
     def announce_rule_matches(self, matches: list[Match]) -> None:
         self._announce([self._match_card(match) for match in matches])
@@ -288,6 +302,19 @@ class Alerter:
     def _embeds(self, deals: list[Deal]) -> list[Embed]:
         currency = self._currency()
         return [deal_embed(deal, self._index, currency) for deal in deals]
+
+
+def _what_to_do(booking: Booking) -> str:
+    hours_left = bookings.hours_to_cancel(booking)
+    if hours_left:
+        return (
+            f"A ticket bought from the airline can be cancelled for free for another {hours_left} "
+            "hours. Book the new one first."
+        )
+    return (
+        "Many airlines credit the difference on fares above basic economy. "
+        "The price found can be a basic economy fare."
+    )
 
 
 def _repeats(price: float, announced_price: float | None) -> bool:

@@ -1,4 +1,5 @@
 import type {
+  Booking,
   Collapse,
   CompleteTrip,
   ChainSolution,
@@ -247,6 +248,27 @@ export function hiddenCityTrip(overrides: Partial<HiddenCityTrip> = {}): HiddenC
     back_airline: 'Frontier',
     back_t_depart: '18:40',
     back_flight_numbers: 'F9 501',
+    ...overrides,
+  };
+}
+
+export function booking(overrides: Partial<Booking> = {}): Booking {
+  return {
+    id: 1,
+    name: 'Tokyo in spring',
+    origin: 'LAX',
+    destination: 'NRT',
+    depart_date: '2026-04-10',
+    return_date: '2026-04-20',
+    cabin: 'economy',
+    airline: 'Delta',
+    paid: 900,
+    price: 700,
+    price_airline: 'ZIPAIR',
+    own_price: 880,
+    hours_to_cancel: 5,
+    checked_at: 0,
+    link: 'https://example.com/tokyo',
     ...overrides,
   };
 }

@@ -23,6 +23,7 @@ def _iso_or_blank(day: date | None) -> str:
 
 Filled = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 AirportCode = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1)]
+AirlineCode = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True)]
 OptionalDate = Annotated[date | None, BeforeValidator(_blank_as_none)]
 Count = Annotated[int, Field(ge=0)]
 OptionalCount = Annotated[Count | None, BeforeValidator(_blank_as_none)]
@@ -42,6 +43,32 @@ class FareCheck(BaseModel):
     def trip(self) -> Trip:
         depart_date = self.depart_date.isoformat()
         return Trip(self.origin, self.destination, depart_date, _iso_or_blank(self.return_date))
+
+
+class BookingFields(BaseModel):
+    """A trip the user has bought. A blank airline means that any airline is compared."""
+
+    name: Filled
+    origin: AirportCode
+    destination: AirportCode
+    depart_date: date
+    return_date: OptionalDate = None
+    cabin: Literal["economy", "premium_economy", "business", "first"] = "economy"
+    carrier: AirlineCode = ""
+    paid: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _returns_after_leaving(self) -> Self:
+        if self.return_date and self.return_date < self.depart_date:
+            raise ValueError("the return is before the departure")
+        return self
+
+    def columns(self) -> dict[str, ColumnValue]:
+        dates = {
+            "depart_date": self.depart_date.isoformat(),
+            "return_date": _iso_or_blank(self.return_date),
+        }
+        return self.model_dump() | dates
 
 
 class SpecToResolve(BaseModel):

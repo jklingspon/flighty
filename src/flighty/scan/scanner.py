@@ -22,6 +22,7 @@ from flighty.providers import (
 )
 from flighty.scan import (
     area_sweep,
+    bookings,
     flight_log,
     hidden_trips,
     hunts,
@@ -343,6 +344,9 @@ class Scanner:
         for record in SEARCH_RECORDERS:
             record(app.db, search)
         flight_log.record(app.db, findings.flights, now())
+        fallen = bookings.record(app.db, job.tag, findings.flights)
+        if fallen:
+            app.alerter.announce_cheaper_booking(fallen)
         if job.request.cabin == ECONOMY and not self._starts_elsewhere(job):
             intake.absorb(app, findings)
 
@@ -350,7 +354,8 @@ class Scanner:
         """The fares of these searches do not leave from home, so they are no deals."""
         if job.tag.startswith(sentinel.SENTINEL_TAG):
             return job.request.origins[0] in positioning.gateways(self._app)
-        return _starts_abroad(job.tag) or positioning.is_gateway_ticket(job.tag)
+        is_other_ticket = positioning.is_gateway_ticket(job.tag) or bookings.is_booked_trip(job.tag)
+        return is_other_ticket or _starts_abroad(job.tag)
 
     def _record_audit(self, audited: AuditedFare, findings: Findings) -> None:
         live_price = best_price(findings, audited.trip.origin, audited.trip.destination)

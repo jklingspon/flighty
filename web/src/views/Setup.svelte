@@ -3,6 +3,7 @@
   import { get, loadFailure } from '../lib/api';
   import { createAttempt } from '../lib/attempt.svelte';
   import type { Group } from '../lib/types';
+  import BookingsPanel from './setup/BookingsPanel.svelte';
   import PlacesPanel from './setup/PlacesPanel.svelte';
   import SettingsPanel from './setup/SettingsPanel.svelte';
   import WatchRulesPanel from './setup/WatchRulesPanel.svelte';
@@ -53,6 +54,7 @@
     onreport={report}
   />
   <WatchRulesPanel {defaultOrigins} onreport={report} />
+  <BookingsPanel onreport={report} />
   <SettingsPanel onreport={report} />
 </div>
 

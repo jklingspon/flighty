@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { fakeApi, rejection, unanswered, type Routes } from '../test/fakeApi';
-import { group, settings, storedWatchRule } from '../test/fixtures';
+import { booking, group, settings, storedWatchRule } from '../test/fixtures';
 import { alerts, bodyRows, cellTexts, enter, pane, press, textOf } from '../test/page';
 import Setup from './Setup.svelte';
 
@@ -29,6 +29,7 @@ const LISBON = storedWatchRule({ id: 2, name: 'Lisbon', destinations: 'Lisbon' }
 const SETUP = {
   'GET groups': () => [HOME, JAPAN],
   'GET rules': () => [SPRING],
+  'GET bookings': () => [],
   'GET settings': () => settings(),
 };
 
@@ -73,7 +74,12 @@ async function renderSetup(routes: Routes = {}) {
 
 describe('Setup', () => {
   it('offers a blank row in every list before any answer arrives', () => {
-    fakeApi({ 'GET groups': unanswered, 'GET rules': unanswered, 'GET settings': unanswered });
+    fakeApi({
+      'GET groups': unanswered,
+      'GET rules': unanswered,
+      'GET bookings': unanswered,
+      'GET settings': unanswered,
+    });
     render(Setup);
     expect(values(origins(), 'group name')).toEqual(['']);
     expect(values(pane('want to go'), 'group name')).toEqual(['']);
@@ -86,14 +92,59 @@ describe('Setup', () => {
     fakeApi({
       'GET groups': rejection(500, 'database is locked'),
       'GET rules': rejection(500, 'rules table is missing'),
+      'GET bookings': rejection(500, 'booking table is missing'),
       'GET settings': rejection(503, 'settings are being migrated'),
     });
     render(Setup);
     await screen.findAllByRole('alert');
     expect(alerts(rules())).toEqual(['could not load: rules table is missing']);
+    expect(alerts(pane('booked trips'))).toEqual(['could not load: booking table is missing']);
     expect(alerts(pane('settings'))).toEqual(['could not load: settings are being migrated']);
     expect(alerts(origins())).toEqual([]);
     expect(alerts()).toContain('could not load: database is locked');
+  });
+});
+
+describe('booked trips', () => {
+  it('shows the price paid beside the fares now and the hours left to cancel', async () => {
+    const checked = booking({ checked_at: 1 });
+    await renderSetup({ 'GET bookings': () => [checked, booking({ id: 2, hours_to_cancel: 0 })] });
+    const [first, second] = bodyRows(pane('booked trips'));
+    const cells = cellTexts(first);
+    expect(cells.slice(0, 2)).toEqual(['Tokyo in spring', 'LAX > NRT']);
+    expect(cells.slice(4, 6)).toEqual(['Delta', '$900']);
+    expect(cells[6]).toContain('$700 ZIPAIR');
+    expect(cells.slice(7, 9)).toEqual(['$880', '5h left']);
+    expect(cellTexts(second).slice(6, 9)).toEqual(['search queued', '$880', 'none']);
+  });
+
+  it('adds a booking, clears the draft and removes it again', async () => {
+    const api = await renderSetup({
+      'POST bookings': () => [booking()],
+      'DELETE bookings/1': () => [],
+    });
+    const booked = pane('booked trips');
+    await type(draftField(booked, 'booking name'), 'Tokyo in spring');
+    await type(draftField(booked, 'booked from'), 'LAX');
+    await type(draftField(booked, 'booked to'), 'NRT');
+    await type(draftField(booked, 'booked departure'), '2026-04-10');
+    await type(draftField(booked, 'price paid'), '900');
+    await press(booked, 'add');
+    await screen.findByText('saved Tokyo in spring');
+    expect(api.sent('POST bookings')[0].body).toEqual({
+      name: 'Tokyo in spring',
+      origin: 'LAX',
+      destination: 'NRT',
+      depart_date: '2026-04-10',
+      return_date: '',
+      cabin: 'economy',
+      carrier: '',
+      paid: 900,
+    });
+    expect(values(booked, 'booking name')).toEqual(['']);
+    await press(booked, 'remove');
+    await screen.findByText('removed Tokyo in spring');
+    expect(bodyRows(booked)).toHaveLength(1);
   });
 });
 

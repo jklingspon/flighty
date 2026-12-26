@@ -192,9 +192,9 @@ GATEWAYS), and round trips that cost less than the one-way on the same day.
 
 ![Setup view](docs/screenshots/setup.png)
 
-Origin groups, destination groups with a priority, watch rules and every setting. A field saves
-when the cursor leaves it, and a change takes effect without a restart. A group is a
-comma-separated list of airport codes, cities, countries or continents, for example
+Origin groups, destination groups with a priority, watch rules, booked trips (see BOOKED TRIPS) and
+every setting. A field saves when the cursor leaves it, and a change takes effect without a restart.
+A group is a comma-separated list of airport codes, cities, countries or continents, for example
 `YVR, SEA, BLI`, `Japan` or `Europe`.
 
 ### 7 System
@@ -408,6 +408,22 @@ tickets in two ways.
 A plan is shown only when it beats the through fare of the same dates by 15% and by $75. Separate
 tickets carry no protection. A missed connection is at the traveller's cost.
 
+## BOOKED TRIPS
+
+A fare can fall after it is bought. Add a trip in the Setup view right after buying it, with its
+route, dates, cabin, airline and the price paid. flighty searches it on Google and sends an alert
+when it costs at least $25 less. It alerts again after a further fall of 5%.
+
+The rules differ by age. US rules let a traveller cancel a ticket for free within 24 hours when it
+was bought from the airline at least 7 days before departure. The 24 hours are counted from the
+moment the trip is added. During that time flighty searches every hour and compares the fares of all
+airlines. Later it searches every 12 hours and compares only the airline of the ticket, because many
+airlines credit the difference on fares above basic economy. Without an airline it goes on comparing
+all of them.
+
+Google does not tell basic economy from ordinary economy in these results, so a lower price can
+carry stricter conditions.
+
 ## HIDDEN-CITY FARES
 
 A hidden-city fare is a ticket to a further city that costs less than a ticket to its layover. The
@@ -477,13 +493,14 @@ search still waiting after 3 days is dropped too.
 | 10 | Published deal check, collapse confirmation. These also run before the re-check of a live deal. |
 | 9 | Check requested from a fare row |
 | 8 | Date sweep of a route |
-| 7 | Chain legs |
+| 7 | Chain legs, booked trips |
 | 6 | Source accuracy audit |
 | 5 | Dates and airports next to a new deal |
 | 4.5 | One-way home for the best-now table |
 | 4 | Other routes of a sale |
 | 3.8 | Published deal from another city |
 | 3.5 | Hidden-city return and comparison |
+| 3.3 | Trips from other gateways |
 | 3.2 | Split tickets |
 | 3 | Hunt |
 | 2 | Follow-up round trip of an Explore result |
@@ -492,7 +509,7 @@ search still waiting after 3 days is dropped too.
 
 Ordinary deals go to Discord in a digest every 60 minutes (`alert.digest_interval_min`). Mistake
 fares, deals at least 60% below the typical price (`alert.phone_percent_below`), price collapses,
-watch-rule matches and published deals are posted at once.
+watch-rule matches, published deals and cheaper fares for booked trips are posted at once.
 
 Mistake fares, deals below that threshold, collapses and published mistake fares also go to a phone
 through [ntfy](https://ntfy.sh). Subscribe to a topic name that is hard to guess in the ntfy app and
@@ -578,6 +595,7 @@ of every request and response is served at `/api/openapi.json`.
 | `GET`, `POST /api/groups`, `PUT`, `DELETE /api/groups/{id}` | Origin and destination groups. |
 | `POST /api/groups/resolve` | Airports that a group text resolves to. |
 | `GET`, `POST /api/rules`, `PUT`, `DELETE /api/rules/{id}`, `GET /api/rules/matches` | Watch rules and their matches. |
+| `GET`, `POST /api/bookings`, `DELETE /api/bookings/{id}` | Booked trips and their fares now. |
 | `POST /api/route/sweep` | Queues a date sweep of a route. |
 | `POST /api/fare/check` | Queues a live check of one fare. |
 | `POST /api/chains/solve`, `POST /api/chains/scan` | Solves a chain, queues its searches. |

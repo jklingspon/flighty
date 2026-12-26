@@ -18,6 +18,7 @@ from flighty.learn.model import train_and_save
 from flighty.providers import HORIZON_SOURCE, ProviderError
 from flighty.providers.google import MAX_AIRPORTS_PER_SIDE
 from flighty.scan import (
+    bookings,
     flight_log,
     hidden_trips,
     hunts,
@@ -40,6 +41,7 @@ TIPS_INTERVAL_S = 120
 WATCHDOG_INTERVAL_S = 60
 HUNT_INTERVAL_S = 120
 HIDDEN_TRIP_INTERVAL_S = 900
+BOOKINGS_INTERVAL_S = 5 * SECONDS_PER_MINUTE
 POSITIONING_INTERVAL_S = 15 * SECONDS_PER_MINUTE
 WAY_BACK_INTERVAL_S = 10 * SECONDS_PER_MINUTE
 TRAVELPAYOUTS_INTERVAL_S = 6 * SECONDS_PER_HOUR
@@ -72,6 +74,7 @@ class Maintenance:
             ("watchdog", WATCHDOG_INTERVAL_S, self.check_silence),
             ("hunts", HUNT_INTERVAL_S, self.advance_hunts),
             ("hidden", HIDDEN_TRIP_INTERVAL_S, self.price_hidden_trips),
+            ("bookings", BOOKINGS_INTERVAL_S, self.check_bookings),
             ("positioning", POSITIONING_INTERVAL_S, self.price_gateway_trips),
             ("ways back", WAY_BACK_INTERVAL_S, self.price_ways_back),
             ("audit", SECONDS_PER_HOUR, self.queue_audit),
@@ -125,6 +128,9 @@ class Maintenance:
         app = self._app
         hidden_trips.forget_stale(app.db)
         hidden_trips.advance(app.db, tuple(self._origins()), app.settings.get("trip.max_stops"))
+
+    def check_bookings(self) -> None:
+        bookings.advance(self._app.db, self._app.settings.get("trip.max_stops"))
 
     def price_gateway_trips(self) -> None:
         positioning.forget_stale(self._app.db)

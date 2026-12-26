@@ -226,6 +226,24 @@ export type GatewayTrip = {
   from_home: { origin: string; depart_date: string; return_date: string; price: number };
 };
 
+export type Booking = {
+  id: number;
+  name: string;
+  origin: string;
+  destination: string;
+  depart_date: string;
+  return_date: string;
+  cabin: string;
+  airline: string;
+  paid: number;
+  price: number | null;
+  price_airline: string;
+  own_price: number | null;
+  hours_to_cancel: number;
+  checked_at: number;
+  link: string;
+};
+
 export type Airport = { iata: string; lat: number; lon: number };
 
 export type GroupRole = 'origin' | 'destination';

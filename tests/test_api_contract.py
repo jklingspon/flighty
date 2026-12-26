@@ -71,6 +71,7 @@ CONTRACT = [
     (schemas.HiddenCityTrip, "HiddenCityTrip", {"carrier", "first_seen", "back_carrier"}),
     (schemas.HiddenCityBoard, "HiddenCityBoard", set()),
     (schemas.GatewayTrip, "GatewayTrip", set()),
+    (schemas.Booking, "Booking", set()),
     (schemas.GatewayLeg, "GatewayTrip.leg", set()),
     (schemas.HomeFare, "GatewayTrip.from_home", set()),
     (schemas.Group, "Group", set()),

@@ -11,7 +11,7 @@
     'long flight',
     'city',
     'dates',
-    'nights',
+    'trip',
     'airline',
     'flight to the gateway',
     'best from home',

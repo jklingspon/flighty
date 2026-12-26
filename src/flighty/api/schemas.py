@@ -324,6 +324,26 @@ class WatchRule(BaseModel):
     best: float | None
 
 
+class Booking(BaseModel):
+    """A trip already paid for. The lowest prices are missing until its first search."""
+
+    id: int
+    name: str
+    origin: str
+    destination: str
+    depart_date: str
+    return_date: str
+    cabin: str
+    airline: str
+    paid: float
+    price: float | None
+    price_airline: str
+    own_price: float | None
+    hours_to_cancel: int
+    checked_at: int
+    link: str
+
+
 class Overview(BaseModel):
     deals_live: int
     deals_candidate: int

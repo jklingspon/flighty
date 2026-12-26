@@ -11,12 +11,18 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from flighty.api import action_routes, group_routes, read_routes, rule_routes
+from flighty.api import action_routes, booking_routes, group_routes, read_routes, rule_routes
 from flighty.api.context import UNPROCESSABLE
 from flighty.app import App
 from flighty.scan.scanner import Scanner
 
-ROUTERS = (read_routes.router, group_routes.router, rule_routes.router, action_routes.router)
+ROUTERS = (
+    read_routes.router,
+    group_routes.router,
+    rule_routes.router,
+    booking_routes.router,
+    action_routes.router,
+)
 Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 
 
