@@ -315,18 +315,20 @@ grows by half, up to three times the base interval, and it shrinks by a fifth af
 A price is compared only with earlier prices of the same route, cabin, trip type and source. It is
 flagged as a collapse in three cases.
 
-1. The route has at least 4 earlier prices for random dates and the new price is half their median
-   or less.
+1. The route has at least 8 earlier prices for random dates, and the new price is half their median
+   or less and no higher than any of them.
 2. The route has at least 4 earlier cheapest dates from Kiwi and the new one is 30% or more below
    their median. The cheapest date of a whole horizon moves less than the price of a random date, so
    a smaller fall counts.
 3. The route is longer than 4,000 km and the price is below 1.2 cents per km flown in economy or 4.5
    cents per km in business. This case needs no history.
 
-A collapse is alerted at once and marked unconfirmed. Live searches then run at top priority. For a
-one-way they cover the same day and round trips of 7 and 10 nights. For a round trip they cover its
-own dates and the outbound alone. Explore prices can be stale, so the
-live price is the one to trust.
+A collapse is alerted at once and marked unconfirmed. All collapses of one sweep share one message.
+Live searches then run before anything else. For a one-way they cover the same day and round trips
+of 7 and 10 nights. For a round trip they cover its own dates and the outbound alone. When the last
+search has ended, a second message says CONFIRMED if the live price is at most 10% above the swept
+one, and NOT CONFIRMED otherwise. Explore prices can be stale, so the live price is the one to
+trust.
 
 ## PUBLISHED DEALS
 
@@ -369,8 +371,8 @@ when the fare was seen and judged to be no deal.
 
 A watch rule names origins, destinations, a trip type, an optional departure window, a range of
 nights, a price ceiling and a stop limit. Any confirmed fare that fits is listed under watched
-trips and alerted, deal or no deal. A rule alerts again only when a fare beats the best price it
-has already announced by 3%.
+trips and alerted, deal or no deal. Each destination, trip type and departure month of a rule is
+alerted on its own, and alerted again only when a fare beats the best price announced for it by 3%.
 
 ### Hunts
 
@@ -443,7 +445,7 @@ search still waiting after 3 days is dropped too.
 
 | Priority | Search |
 |---|---|
-| 10 | Published deal check, collapse confirmation |
+| 10 | Published deal check, collapse confirmation. These also run before the re-check of a live deal. |
 | 9 | Check requested from a fare row |
 | 8 | Date sweep of a route |
 | 7 | Chain legs |
@@ -460,12 +462,19 @@ search still waiting after 3 days is dropped too.
 ## ALERTS
 
 Ordinary deals go to Discord in a digest every 60 minutes (`alert.digest_interval_min`). Mistake
-fares, price collapses, watch-rule matches and published deals are posted at once.
+fares, deals at least 60% below the typical price (`alert.phone_percent_below`), price collapses,
+watch-rule matches and published deals are posted at once.
 
-Mistake fares, collapses and published mistake fares also go to a phone through
-[ntfy](https://ntfy.sh). Subscribe to a topic name that is hard to guess in the ntfy app and store
-its address in `alert.ntfy_url`, for example `https://ntfy.sh/<topic>`. The messages are sent at
-the highest priority.
+Mistake fares, deals below that threshold, collapses and published mistake fares also go to a phone
+through [ntfy](https://ntfy.sh). Subscribe to a topic name that is hard to guess in the ntfy app and
+store its address in `alert.ntfy_url`, for example `https://ntfy.sh/<topic>`. The messages are sent
+at the highest priority.
+
+After an alert, other deals of the same route that depart within 14 days of it stay quiet for 24
+hours (`alert.route_cooldown_h`) unless they are 10% cheaper. A fare that comes back more than 3
+hours after it was reported gone is announced again.
+
+A message that Discord or ntfy does not take is sent again every minute for up to 6 hours.
 
 `flighty alert-test` sends a test message through both channels.
 
@@ -497,7 +506,8 @@ All settings are edited in the Setup view or through `PUT /api/settings`.
 | `fare.expire_after_h` | 240 | Hours without a sighting before a fare is dropped. |
 | `skiplag.min_saving_ratio` | 0.2 | Smallest saving of a stored hidden-city fare. |
 | `alert.digest_interval_min` | 60 | Minutes between deal digests. |
-| `alert.route_cooldown_h` | 24 | Hours before the same route is alerted again. |
+| `alert.route_cooldown_h` | 24 | Hours before the same route is alerted again for nearby dates. |
+| `alert.phone_percent_below` | 60 | Percent below the typical price at which a deal is sent at once and to the phone. |
 | `alert.discord_webhook_url` | empty | Discord webhook. |
 | `alert.ntfy_url` | empty | ntfy topic address. |
 | `alert.silence_after_min` | 60 | Minutes without a reply from a source before the watchdog fires. |
