@@ -323,7 +323,7 @@ Refusals come in runs. After the second refusal in a row the spacing between Exp
 grows by half, up to three times the base interval, and it shrinks by a fifth after each answer.
 
 A price is compared only with earlier prices of the same route, cabin, trip type and source. It is
-flagged as a collapse in three cases.
+flagged as a collapse in four cases.
 
 1. The route has at least 8 earlier prices for random dates, and the new price is half their median
    or less and no higher than any of them.
@@ -332,6 +332,8 @@ flagged as a collapse in three cases.
    a smaller fall counts.
 3. The route is longer than 4,000 km and the price is below 1.2 cents per km flown in economy or 4.5
    cents per km in business. This case needs no history.
+4. A business fare on such a long route is at most 1.5 times the typical economy fare for its month.
+   On a route that has earlier business prices, it must also be 20% below their median.
 
 A collapse is alerted at once and marked unconfirmed. All collapses of one sweep share one message.
 Live searches then run before anything else. For a one-way they cover the same day and round trips

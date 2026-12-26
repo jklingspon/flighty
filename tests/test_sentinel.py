@@ -5,6 +5,7 @@ import pytest
 from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.providers import Quote, SearchRequest
 from flighty.scan import jobs, sentinel
+from flighty.scan.ingest import ingest_quotes
 from flighty.scan.jobs import FinishedSearch
 from stored import store_fare, store_row
 
@@ -44,6 +45,53 @@ def test_ordinary_movement_and_thin_history_raise_nothing(app):
 def test_long_haul_fare_below_the_distance_floor_needs_no_history(app):
     (collapse,) = sentinel.judge_sweep(app, [sweep_price(60.0, cabin="economy")])
     assert collapse.reason == "below the per-distance floor"
+
+
+def know_economy(app, price: float) -> None:
+    for day in range(1, 11):
+        ingest_quotes(
+            app, [Quote("LAX", "NRT", f"2099-03-{day:02d}", "", price, 0, "", 0, "", "google")]
+        )
+
+
+def test_long_haul_business_close_to_the_economy_fare_needs_no_business_history(app):
+    know_economy(app, 600.0)
+    economy = app.scorer.expected_price("LAX", "NRT", "ow")
+    assert sentinel.judge_sweep(app, [sweep_price(economy * 1.6)]) == []
+    app.db.execute("DELETE FROM sentinel_price")
+    (collapse,) = sentinel.judge_sweep(app, [sweep_price(economy * 1.4)])
+    assert collapse.usual == pytest.approx(economy)
+    assert collapse.yardstick == f"economy is usually about ${economy:.0f}"
+
+
+def test_business_is_not_compared_with_an_economy_fare_that_is_only_guessed(app):
+    guessed = app.scorer.expected_price("LAX", "NRT", "ow")
+    assert sentinel.judge_sweep(app, [sweep_price(guessed * 1.4)]) == []
+
+
+def test_business_that_always_sells_near_the_economy_fare_is_no_collapse(app):
+    know_economy(app, 600.0)
+    economy = app.scorer.expected_price("LAX", "NRT", "ow")
+    store_row(
+        app,
+        "sentinel_price",
+        origin="LAX",
+        destination="NRT",
+        cabin="business",
+        source="google-explore",
+        seen_at=now(),
+        depart_date="2099-03-09",
+        return_date="",
+        price=economy * 1.45,
+    )
+    assert sentinel.judge_sweep(app, [sweep_price(economy * 1.4)]) == []
+
+
+def test_a_city_listed_twice_in_a_sweep_is_raised_once(app):
+    twice = [sweep_price(60.0, cabin="economy"), sweep_price(55.0, cabin="economy")]
+    (collapse,) = sentinel.judge_sweep(app, twice)
+    assert collapse.quote.price == 55.0
+    assert app.db.scalar("SELECT COUNT(*) FROM sentinel_price") == 1
 
 
 def test_same_route_is_not_raised_twice_in_a_row(app):

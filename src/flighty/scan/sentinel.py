@@ -9,6 +9,7 @@ import random
 import statistics
 from collections.abc import Mapping
 from dataclasses import dataclass
+from operator import attrgetter
 
 from flighty.analysis.traffic import busiest_first
 from flighty.app import App
@@ -101,6 +102,14 @@ class CollapseRule:
 ONE_DATE_RULE = CollapseRule(0.5, 8, "half its usual sweep price or less")
 WHOLE_HORIZON_RULE = CollapseRule(0.7, 4, "30% or more below its usual cheapest date")
 BELOW_FLOOR = "below the per-distance floor"
+CLOSE_TO_ECONOMY = "long-haul business at 1.5 times the economy fare or less"
+MOST_TIMES_ECONOMY = 1.5
+MIN_ECONOMY_HISTORY = 8
+BUSINESS_FALL_RATIO = 0.8
+YARDSTICK_LABELS = {
+    BELOW_FLOOR: "floor for this distance",
+    CLOSE_TO_ECONOMY: "economy is usually about",
+}
 
 
 @dataclass(frozen=True)
@@ -150,8 +159,7 @@ class Collapse:
 
     @property
     def yardstick(self) -> str:
-        is_floor = self.reason == BELOW_FLOOR
-        label = "floor for this distance" if is_floor else "usually about"
+        label = YARDSTICK_LABELS.get(self.reason, "usually about")
         return f"{label} ${self.usual:.0f}"
 
 
@@ -229,10 +237,23 @@ def random_departure(settings: Settings) -> str:
 def judge_sweep(app: App, quotes: list[Quote]) -> list[Collapse]:
     """Stores the sweep's prices and returns the ones that collapsed against their own history."""
     history = _recent_prices(app.db, quotes)
-    judged = [_collapse(app, quote, history.get(_series(quote), [])) for quote in quotes]
+    economy = _economy_prices(app, quotes)
+    judged = [
+        _collapse(app, quote, history.get(_series(quote), []))
+        or _cheap_business(quote, economy.get(quote.route), history.get(_series(quote), []))
+        for quote in one_per_route(quotes)
+    ]
     collapses = [collapse for collapse in judged if collapse]
-    _store_prices(app.db, quotes)
+    _store_prices(app.db, one_per_route(quotes))
     return [collapse for collapse in collapses if not _raised_recently(app.db, collapse.quote)]
+
+
+def one_per_route(quotes: list[Quote]) -> list[Quote]:
+    """The cheapest quote of each route. A sweep can list a city twice, or an airport by date."""
+    by_route: dict[tuple[str, str, str], Quote] = {}
+    for quote in sorted(quotes, key=attrgetter("price")):
+        by_route.setdefault(quote.route, quote)
+    return list(by_route.values())
 
 
 def store_hit(db: Database, collapse: Collapse) -> int:
@@ -311,6 +332,29 @@ def _collapse(app: App, quote: Quote, history: list[float]) -> Collapse | None:
     if floor and quote.price < floor:
         return Collapse(quote, floor, BELOW_FLOOR)
     return None
+
+
+def _cheap_business(quote: Quote, economy: float | None, history: list[float]) -> Collapse | None:
+    """Some routes always sell business near the economy fare, which their own history shows."""
+    if economy is None or quote.price > economy * MOST_TIMES_ECONOMY:
+        return None
+    is_usual = history and quote.price > statistics.median(history) * BUSINESS_FALL_RATIO
+    return None if is_usual else Collapse(quote, economy, CLOSE_TO_ECONOMY)
+
+
+def _economy_prices(app: App, quotes: list[Quote]) -> dict[tuple[str, str, str], float]:
+    """The typical economy fare of each long-haul route swept in business."""
+    premium = [
+        quote
+        for quote in one_per_route(quotes)
+        if quote.cabin != ECONOMY and is_long_haul(app, quote.origin, quote.destination)
+    ]
+    scores = app.scorer.score_quotes(premium)
+    return {
+        quote.route: score.expected
+        for quote, score in zip(premium, scores, strict=True)
+        if score.history >= MIN_ECONOMY_HISTORY
+    }
 
 
 def _recent_prices(db: Database, quotes: list[Quote]) -> dict[PriceSeries, list[float]]:

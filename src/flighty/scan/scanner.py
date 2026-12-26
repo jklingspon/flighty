@@ -5,7 +5,6 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from operator import attrgetter
 
 from flighty.analysis import audit
 from flighty.analysis.audit import AuditedFare
@@ -193,7 +192,7 @@ class Scanner:
         findings = self._sweep(slot, area_probe(app, area_sweep.request_for(app, slot), "sentinel"))
         if findings is None:
             return True
-        cheapest_dates = _one_per_route(findings.quotes)
+        cheapest_dates = sentinel.one_per_route(findings.quotes)
         if slot in gateway_slots:
             positioning.store_sweep(app, cheapest_dates)
             self._raise_collapses(positioning.beating_home(app, cheapest_dates))
@@ -380,15 +379,6 @@ def _outcome(step: Step) -> str:
     except Exception:
         logger.exception("lane step failed")
         return FAILED
-
-
-def _one_per_route(quotes: list[Quote]) -> list[Quote]:
-    """The cheapest quote of each route, since a search of one airport returns many dates."""
-    cheapest_first = sorted(quotes, key=attrgetter("price"))
-    by_route: dict[tuple[str, str, str], Quote] = {}
-    for quote in cheapest_first:
-        by_route.setdefault(quote.route, quote)
-    return list(by_route.values())
 
 
 def _starts_abroad(tag: str) -> bool:
