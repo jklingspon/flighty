@@ -148,8 +148,10 @@ export function collapse(overrides: Partial<Collapse> = {}): Collapse {
     return_date: '',
     price: 900,
     usual: 2400,
+    reason: 'half its usual sweep price or less',
     confirmed_one_way: null,
     confirmed_round_trip: null,
+    checked_at: null,
     link: 'https://example.test/collapse',
     ...overrides,
   };

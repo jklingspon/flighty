@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from flighty.alerts import unsent
 from flighty.alerts.discord import MAX_EMBEDS_PER_MESSAGE, DiscordWebhook, Embed, deal_embed
 from flighty.alerts.push import deliver, push
 from flighty.alerts.rules import Match
@@ -15,9 +16,10 @@ from flighty.analysis.deals import SELECT_DEAL, load_deal
 from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.config import Settings
 from flighty.db import Database
-from flighty.db.rows import Deal
+from flighty.db.rows import Deal, SentinelHit
 from flighty.geo import AirportIndex
 from flighty.links import booking_link, search_link
+from flighty.providers import Quote
 from flighty.trip import Trip
 
 if TYPE_CHECKING:
@@ -32,15 +34,20 @@ COLLAPSE_COLOR = 0xF0685F
 RULE_COLOR = 0x12A5C2
 TEST_TITLE = "flighty test message"
 TEST_BODY = "A test of alert delivery, sent by the alert-test command. No fare was found."
+UNCONFIRMED = "Unconfirmed, a live search is running."
 BOOKING_NOTE = (
     "A US ticket bought 7 or more days before departure can be cancelled free within 24 hours, "
     "so book first and decide after. Book direct with the airline."
 )
+NEARBY_DATES_DAYS = 14
+RETURNING_AFTER_S = 3 * SECONDS_PER_HOUR
+LIVE_PRICE_TOLERANCE = 1.1
 CHEAPEST_RECENT_ALERT = (
     "SELECT MIN(alerted_price) FROM deal WHERE origin = :origin AND destination = :destination "
-    "AND kind = :kind AND id != :id AND alerted_at >= :since"
+    "AND kind = :kind AND id != :id AND alerted_at >= :since "
+    "AND (state != 'expired' OR expired_at >= :gone_since) "
+    "AND ABS(julianday(depart_date) - julianday(:depart_date)) <= :nearby_days"
 )
-
 STORE_PUSHED_PRICE = "UPDATE deal SET pushed_price = :price WHERE id = :id"
 
 
@@ -63,14 +70,18 @@ class Alerter:
         self._env_webhook = env_webhook
 
     def announce_urgent(self, deal_id: int) -> None:
-        """Posts a mistake fare to Discord and to the phone, each once per price."""
+        """Posts a mistake fare or a very cheap deal to Discord and the phone, once per price."""
         deal = load_deal(self._db, deal_id)
-        if not deal or deal.tier != "mistake" or not self._undercuts_recent_alerts(deal):
+        if not deal or not self._is_urgent(deal) or not self._undercuts_recent_alerts(deal):
             return
         if not _repeats(deal.price, deal.alerted_price):
             self._send([deal])
         if not _repeats(deal.price, deal.pushed_price):
-            self._push_mistake(deal)
+            self._push_deal(deal)
+
+    def retry_unsent(self) -> int:
+        """Sends again what a channel did not take before. A removed channel drops its share."""
+        return unsent.retry(self._db, {unsent.DISCORD: self._resend, unsent.PHONE: self._repush})
 
     def send_test_messages(self) -> list[ChannelCheck]:
         """Sends one marked test message through Discord and ntfy, where each is configured."""
@@ -86,8 +97,8 @@ class Alerter:
     def announce_silence(self, source: str, minutes: int) -> None:
         title = f"flighty gets no answer from {source}"
         text = f"No {source} request has succeeded for {minutes} minutes. Deals are being missed."
-        self._announce(Embed(title=title, description=text))
-        self._push(title, text, "")
+        self._announce([Embed(title=title, description=text)])
+        self._notify_phone(title, text, "")
 
     def flush_digest(self) -> int:
         """Posts the live deals not yet announced and returns how many were delivered."""
@@ -106,36 +117,39 @@ class Alerter:
             description=f"Published by {tip.source}: {tip.reason}",
             color=TIP_COLOR,
         )
-        self._announce(embed)
+        self._announce([embed])
         if tip.mistake:
-            self._push(tip.title, f"{embed['description']}. {BOOKING_NOTE}", tip.link)
+            self._notify_phone(tip.title, f"{embed['description']}. {BOOKING_NOTE}", tip.link)
 
-    def announce_collapse(self, collapse: "Collapse") -> None:
-        quote = collapse.quote
-        route_and_price = f"{quote.origin} to {quote.destination} ${quote.price:.0f}"
-        embed = Embed(
-            title=f"PRICE COLLAPSE {route_and_price}",
-            url=booking_link(quote.link, quote.trip, self._currency()),
-            description=(
-                f"{quote.cabin}, {_kind_and_dates(quote.trip)}, {collapse.reason} "
-                f"(usually about ${collapse.usual:.0f}). Unconfirmed, a live search is running.\n"
-                f"{BOOKING_NOTE}"
-            ),
-            color=COLLAPSE_COLOR,
-        )
-        self._announce(embed)
-        self._push(f"Price collapse {route_and_price}", embed["description"], embed["url"])
+    def announce_collapses(self, collapses: list["Collapse"]) -> None:
+        """One sweep gives one phone message, however many of its routes collapsed."""
+        if not collapses:
+            return
+        cards = [self._collapse_card(collapse) for collapse in collapses]
+        self._announce(cards)
+        if len(cards) > 1:
+            summary = "\n".join(_collapse_line(collapse) for collapse in collapses)
+            self._notify_phone(f"{len(cards)} price collapses", f"{summary}\n{UNCONFIRMED}", "")
+            return
+        title = f"Price collapse {_route_and_price(collapses[0].quote)}"
+        self._notify_phone(title, cards[0]["description"], cards[0]["url"])
 
-    def announce_rule_match(self, match: Match) -> None:
-        rule, quote = match.rule, match.quote
-        ceiling = f"{rule.name} (ceiling ${rule.max_price:.0f})"
-        embed = Embed(
-            title=f"WATCHED {quote.origin} to {quote.destination} ${quote.price:.0f}",
-            url=booking_link(quote.link, quote.trip, self._currency()),
-            description=f"{ceiling}\n{_dates(quote.trip)}",
-            color=RULE_COLOR,
+    def announce_checked_collapse(self, hit: SentinelHit) -> None:
+        """The second message of a collapse, sent once its live searches have ended."""
+        route = f"{hit.origin} to {hit.destination}"
+        holds = hit.live_price is not None and hit.live_price <= hit.price * LIVE_PRICE_TOLERANCE
+        title = f"{'CONFIRMED' if holds else 'NOT CONFIRMED'} {route}"
+        found = f"${hit.live_price:.0f}" if hit.live_price else "no fare"
+        text = (
+            f"{hit.cabin}, {_kind_and_dates(hit.trip)}. The live search found {found}, "
+            f"the sweep ${hit.price:.0f}."
         )
-        self._announce(embed)
+        link = search_link(hit.trip, self._currency())
+        self._announce([Embed(title=title, url=link, description=text, color=COLLAPSE_COLOR)])
+        self._notify_phone(title, text, link)
+
+    def announce_rule_matches(self, matches: list[Match]) -> None:
+        self._announce([self._match_card(match) for match in matches])
 
     def mark_expired(self, deal_id: int) -> None:
         deal = load_deal(self._db, deal_id)
@@ -152,13 +166,49 @@ class Alerter:
         except httpx.HTTPError as error:
             logger.warning("discord edit failed: %s", error)
 
-    def _push(self, title: str, body: str, link: str) -> bool:
-        return push(self._settings.get("alert.ntfy_url"), title, body, link)
+    def _is_urgent(self, deal: Deal) -> bool:
+        percent_below = self._settings.get("alert.phone_percent_below")
+        return deal.tier == "mistake" or deal.price <= deal.expected * (1 - percent_below / 100)
 
-    def _push_mistake(self, deal: Deal) -> None:
-        route = f"{deal.origin} to {deal.destination}"
-        delivered = self._push(
-            f"Mistake fare {route} ${deal.price:.0f}",
+    def _collapse_card(self, collapse: "Collapse") -> Embed:
+        quote = collapse.quote
+        return Embed(
+            title=f"PRICE COLLAPSE {_route_and_price(quote)}",
+            url=booking_link(quote.link, quote.trip, self._currency()),
+            description=(
+                f"{quote.cabin}, {_kind_and_dates(quote.trip)}, {collapse.reason} "
+                f"({collapse.yardstick}). {UNCONFIRMED}\n{BOOKING_NOTE}"
+            ),
+            color=COLLAPSE_COLOR,
+        )
+
+    def _match_card(self, match: Match) -> Embed:
+        rule, quote = match.rule, match.quote
+        return Embed(
+            title=f"WATCHED {_route_and_price(quote)}",
+            url=booking_link(quote.link, quote.trip, self._currency()),
+            description=f"{rule.name} (ceiling ${rule.max_price:.0f})\n{_dates(quote.trip)}",
+            color=RULE_COLOR,
+        )
+
+    def _notify_phone(self, title: str, body: str, link: str) -> None:
+        topic_url = self._settings.get("alert.ntfy_url")
+        if topic_url and not push(topic_url, title, body, link):
+            unsent.keep(self._db, unsent.PHONE, {"title": title, "body": body, "link": link})
+
+    def _repush(self, message: unsent.Message) -> None:
+        topic_url = self._settings.get("alert.ntfy_url")
+        if topic_url:
+            deliver(topic_url, message["title"], message["body"], message["link"])
+
+    def _resend(self, message: unsent.Message) -> None:
+        self._post(message["embeds"])
+
+    def _push_deal(self, deal: Deal) -> None:
+        kind = "Mistake fare" if deal.tier == "mistake" else "Deal"
+        delivered = push(
+            self._settings.get("alert.ntfy_url"),
+            f"{kind} {deal.origin} to {deal.destination} ${deal.price:.0f}",
             f"{deal.cabin}, {_dates(deal.trip)}, usually about ${deal.expected:.0f}. "
             f"{BOOKING_NOTE}",
             search_link(deal.trip, self._currency()),
@@ -185,7 +235,10 @@ class Alerter:
         return not _repeats(deal.price, deal.alerted_price) and self._undercuts_recent_alerts(deal)
 
     def _undercuts_recent_alerts(self, deal: Deal) -> bool:
-        """False while another deal of the route was announced lately at a similar price."""
+        """False while a deal on nearby dates was announced lately at a similar price.
+
+        A deal announced as gone hours ago does not count, so its return is news.
+        """
         cooldown_s = self._settings.get("alert.route_cooldown_h") * SECONDS_PER_HOUR
         same_route = {
             "origin": deal.origin,
@@ -193,6 +246,9 @@ class Alerter:
             "kind": deal.kind,
             "id": deal.id,
             "since": now() - cooldown_s,
+            "gone_since": now() - RETURNING_AFTER_S,
+            "depart_date": deal.depart_date,
+            "nearby_days": NEARBY_DATES_DAYS,
         }
         recently_alerted_price = self._db.scalar(CHEAPEST_RECENT_ALERT, same_route)
         if recently_alerted_price is None:
@@ -214,11 +270,15 @@ class Alerter:
         )
         return True
 
-    def _announce(self, embed: Embed) -> None:
-        try:
-            self._post([embed])
-        except httpx.HTTPError as error:
-            logger.warning("discord delivery failed: %s", error)
+    def _announce(self, embeds: list[Embed]) -> None:
+        """Posts the cards at once. A message that does not get through is kept for later."""
+        for start in range(0, len(embeds), MAX_EMBEDS_PER_MESSAGE):
+            batch = embeds[start : start + MAX_EMBEDS_PER_MESSAGE]
+            try:
+                self._post(batch)
+            except httpx.HTTPError as error:
+                logger.warning("discord delivery failed: %s", error)
+                unsent.keep(self._db, unsent.DISCORD, {"embeds": batch})
 
     def _post(self, embeds: list[Embed]) -> str | None:
         """The id of the posted message, or None when no webhook is configured."""
@@ -242,6 +302,15 @@ def _checked(channel: str, send: Callable[[], object] | None) -> ChannelCheck:
     except httpx.HTTPError as error:
         return ChannelCheck(channel, configured=True, failure=str(error))
     return ChannelCheck(channel, configured=True)
+
+
+def _collapse_line(collapse: "Collapse") -> str:
+    quote = collapse.quote
+    return f"{_route_and_price(quote)} ({collapse.yardstick}), {_kind_and_dates(quote.trip)}"
+
+
+def _route_and_price(quote: Quote) -> str:
+    return f"{quote.origin} to {quote.destination} ${quote.price:.0f}"
 
 
 def _kind_and_dates(trip: Trip) -> str:

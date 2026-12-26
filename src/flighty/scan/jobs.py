@@ -42,8 +42,8 @@ COLLAPSE_CHECK_NIGHTS = (None, 7, 10)
 MAX_ATTEMPTS = 3
 RETRY_AFTER_S = 10 * SECONDS_PER_MINUTE
 NEXT_QUEUED = (
-    "SELECT id, tag, payload FROM job WHERE state = 'queued' AND kind = ? AND retry_at <= ? "
-    "ORDER BY priority DESC, id LIMIT 1"
+    "SELECT id, tag, payload, priority FROM job "
+    "WHERE state = 'queued' AND kind = ? AND retry_at <= ? ORDER BY priority DESC, id LIMIT 1"
 )
 RETRY_OR_GIVE_UP = (
     "UPDATE job SET attempts = attempts + 1, retry_at = :retry_at, "
@@ -72,6 +72,11 @@ class SearchJob:
     tag: str
     request: SearchRequest
     audited: AuditedFare | None
+    priority: float
+
+    @property
+    def is_urgent(self) -> bool:
+        return self.priority >= TIP_PRIORITY
 
 
 @dataclass(frozen=True)
@@ -131,7 +136,8 @@ def next_search_job(db: Database) -> SearchJob | None:
         return None
     payload = json.loads(queued["payload"])
     request = search_request_from(payload)
-    return SearchJob(queued["id"], queued["tag"], request, _audited(request, payload))
+    audited = _audited(request, payload)
+    return SearchJob(queued["id"], queued["tag"], request, audited, queued["priority"])
 
 
 def next_skiplagged_job(db: Database) -> SkiplaggedJob | None:

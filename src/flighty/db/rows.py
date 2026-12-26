@@ -239,10 +239,16 @@ class SentinelHit(TableRow):
     confirmed_one_way: float | None
     confirmed_round_trip: float | None
     return_date: str
+    checked_at: int | None
 
     @property
     def trip(self) -> Trip:
         return Trip(self.origin, self.destination, self.depart_date, self.return_date, self.cabin)
+
+    @property
+    def live_price(self) -> float | None:
+        """What the live search found for the trip that collapsed."""
+        return self.confirmed_round_trip if self.return_date else self.confirmed_one_way
 
 
 @dataclass(frozen=True)

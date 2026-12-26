@@ -87,8 +87,10 @@ export type Collapse = {
   return_date: string;
   price: number;
   usual: number;
+  reason: string;
   confirmed_one_way: number | null;
   confirmed_round_trip: number | null;
+  checked_at: number | null;
   link: string;
 };
 

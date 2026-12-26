@@ -15,14 +15,14 @@ from flighty.app import App
 from flighty.clock import SECONDS_PER_HOUR, SECONDS_PER_MINUTE, days_from_today, now
 from flighty.config import Settings
 from flighty.db import Database, insert_into, named, placeholders
+from flighty.db.rows import SentinelHit
 from flighty.geo.groups import load_groups
 from flighty.providers import ECONOMY, HORIZON_SOURCE, Quote, cheapest
-from flighty.scan.jobs import FinishedSearch
+from flighty.scan.jobs import FinishedSearch, is_queued
 from flighty.trip import KIND_SQL, ONE_WAY, ROUND_TRIP
 
 REGIONS = ("NA", "SA", "EU", "AS", "AF", "OC")
 CABINS = (ECONOMY, "business")
-MIN_HISTORY = 4
 HISTORY_USED = 30
 LONG_HAUL_KM = 4000
 FLOOR_USD_PER_KM = {ECONOMY: 0.012, "business": 0.045}
@@ -83,14 +83,24 @@ PriceSeries = tuple[str, str, str, str, str]
 
 @dataclass(frozen=True)
 class CollapseRule:
-    """How far below the median of its own series a price has to fall."""
+    """How far below the median of its own series a price has to fall.
+
+    A price for one random date needs more history, because it also moves with the season.
+    """
 
     ratio: float
+    min_history: int
     reason: str
 
+    def is_met_by(self, price: float, history: list[float]) -> bool:
+        if len(history) < self.min_history:
+            return False
+        return price <= statistics.median(history) * self.ratio and price <= min(history)
 
-ONE_DATE_RULE = CollapseRule(0.5, "half its usual sweep price or less")
-WHOLE_HORIZON_RULE = CollapseRule(0.7, "30% or more below its usual cheapest date")
+
+ONE_DATE_RULE = CollapseRule(0.5, 8, "half its usual sweep price or less")
+WHOLE_HORIZON_RULE = CollapseRule(0.7, 4, "30% or more below its usual cheapest date")
+BELOW_FLOOR = "below the per-distance floor"
 
 
 @dataclass(frozen=True)
@@ -132,9 +142,17 @@ NEVER_RUN = SlotRun(NEVER, NEVER, 0)
 
 @dataclass(frozen=True)
 class Collapse:
+    """A price far under its usual level, or under the floor for its distance."""
+
     quote: Quote
     usual: float
     reason: str
+
+    @property
+    def yardstick(self) -> str:
+        is_floor = self.reason == BELOW_FLOOR
+        label = "floor for this distance" if is_floor else "usually about"
+        return f"{label} ${self.usual:.0f}"
 
 
 def sweep_origins(settings: Settings) -> list[str]:
@@ -231,6 +249,17 @@ def record(db: Database, search: FinishedSearch) -> None:
     db.execute(KEEP_LOWEST_CONFIRMED[best.kind], confirmed)
 
 
+def close_check(db: Database, tag: str) -> SentinelHit | None:
+    """The collapse whose last live search has just ended, or None while others are queued."""
+    if not tag.startswith(SENTINEL_TAG) or is_queued(db, tag):
+        return None
+    hit_id = int(tag.removeprefix(SENTINEL_TAG))
+    db.execute("UPDATE sentinel_hit SET checked_at = ? WHERE id = ?", (now(), hit_id))
+    return db.select_one(
+        SentinelHit, f"SELECT {SentinelHit.columns()} FROM sentinel_hit WHERE id = ?", (hit_id,)
+    )
+
+
 def oldest_sweep_age_s(db: Database, candidates: list[Slot]) -> int | None:
     """Seconds since the stalest slot was last swept, once every slot has been."""
     runs = _runs(db)
@@ -275,13 +304,12 @@ def _store_prices(db: Database, quotes: list[Quote]) -> None:
 
 
 def _collapse(app: App, quote: Quote, history: list[float]) -> Collapse | None:
-    usual = statistics.median(history) if history else 0.0
     rule = WHOLE_HORIZON_RULE if quote.source == HORIZON_SOURCE else ONE_DATE_RULE
-    if len(history) >= MIN_HISTORY and quote.price <= usual * rule.ratio:
-        return Collapse(quote, usual, rule.reason)
+    if rule.is_met_by(quote.price, history):
+        return Collapse(quote, statistics.median(history), rule.reason)
     floor = _price_floor(app, quote)
     if floor and quote.price < floor:
-        return Collapse(quote, usual or floor, "below the per-distance floor")
+        return Collapse(quote, floor, BELOW_FLOOR)
     return None
 
 

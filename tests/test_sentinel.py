@@ -1,13 +1,16 @@
 from dataclasses import replace
 
+import pytest
+
 from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.providers import Quote, SearchRequest
-from flighty.scan import sentinel
+from flighty.scan import jobs, sentinel
 from flighty.scan.jobs import FinishedSearch
 from stored import store_fare, store_row
 
 WEIGHTS = (("AS", 3.0), ("EU", 1.0))
 HORIZON_PRICES = (700.0, 706.0, 710.0, 705.0)
+BUSINESS_PRICES = [2400.0, 2500.0, 2600.0, 2500.0] * 2
 
 
 def sweep_price(price: float, destination: str = "NRT", cabin: str = "business") -> Quote:
@@ -23,13 +26,18 @@ def collapses_after(app, usual_prices: list[float], price: float) -> list[sentin
 
 
 def test_price_at_half_its_usual_level_is_a_collapse(app):
-    (collapse,) = collapses_after(app, [2400.0, 2500.0, 2600.0, 2500.0], 1100.0)
+    (collapse,) = collapses_after(app, BUSINESS_PRICES, 1100.0)
     assert collapse.usual == 2500.0
     assert collapse.quote.cabin == "business"
 
 
+def test_a_random_date_needs_eight_earlier_prices_and_the_lowest_one_yet(app):
+    assert collapses_after(app, BUSINESS_PRICES[:7], 1100.0) == []
+    assert collapses_after(app, [2500.0] * 7 + [900.0], 1000.0) == []
+
+
 def test_ordinary_movement_and_thin_history_raise_nothing(app):
-    assert collapses_after(app, [2400.0, 2500.0, 2600.0, 2500.0], 1900.0) == []
+    assert collapses_after(app, BUSINESS_PRICES, 1900.0) == []
     assert sentinel.judge_sweep(app, [sweep_price(900.0, destination="KIX")]) == []
 
 
@@ -39,13 +47,13 @@ def test_long_haul_fare_below_the_distance_floor_needs_no_history(app):
 
 
 def test_same_route_is_not_raised_twice_in_a_row(app):
-    (collapse,) = collapses_after(app, [2400.0, 2500.0, 2600.0, 2500.0], 1100.0)
+    (collapse,) = collapses_after(app, BUSINESS_PRICES, 1100.0)
     sentinel.store_hit(app.db, collapse)
     assert sentinel.judge_sweep(app, [sweep_price(1000.0)]) == []
 
 
 def test_live_search_result_is_written_beside_the_collapse(app):
-    (collapse,) = collapses_after(app, [2400.0, 2500.0, 2600.0, 2500.0], 1100.0)
+    (collapse,) = collapses_after(app, BUSINESS_PRICES, 1100.0)
     hit_id = sentinel.store_hit(app.db, collapse)
     request = SearchRequest(("LAX",), ("NRT",), "2099-03-09")
     live_search = FinishedSearch(f"sentinel:{hit_id}", request, [sweep_price(1150.0)])
@@ -56,6 +64,17 @@ def test_live_search_result_is_written_beside_the_collapse(app):
 def cheapest_date(price: float, return_date: str = "2099-03-20") -> Quote:
     quote = sweep_price(price, cabin="economy")
     return replace(quote, source="kiwi", return_date=return_date)
+
+
+def test_a_collapse_counts_as_checked_when_its_last_search_has_ended(app):
+    (collapse,) = sentinel.judge_sweep(app, [sweep_price(60.0, cabin="economy")])
+    hit_id = sentinel.store_hit(app.db, collapse)
+    tag = f"sentinel:{hit_id}"
+    jobs.enqueue_search(app.db, SearchRequest(("LAX",), ("NRT",), "2099-03-09"), 10.0, tag)
+    assert sentinel.close_check(app.db, tag) is None
+    jobs.finish_job(app.db, jobs.next_search_job(app.db).id, ok=True)
+    assert sentinel.close_check(app.db, tag).checked_at == pytest.approx(now(), abs=2)
+    assert sentinel.close_check(app.db, "check:LAX-NRT") is None
 
 
 def test_a_fall_of_a_third_in_the_cheapest_date_of_the_horizon_is_a_collapse(app):

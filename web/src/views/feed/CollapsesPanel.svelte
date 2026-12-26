@@ -22,7 +22,8 @@
     if (hit.confirmed_round_trip) {
       confirmed.push(`live round trip ${usd(hit.confirmed_round_trip)}`);
     }
-    return confirmed.length ? confirmed.join(', ') : 'live search pending';
+    if (confirmed.length) return confirmed.join(', ');
+    return hit.checked_at ? 'live search found no fare' : 'live search pending';
   }
 </script>
 
@@ -34,7 +35,9 @@
         {hit.city ?? ''}
       </ExternalLink>
       {cabinLabel(hit.cabin)}, {dateRange(hit)}
-      <span class="dim">usually {usd(hit.usual)}, {confirmation(hit)}, {age(hit.at)} ago</span>
+      <span class="dim">
+        {hit.reason} ({usd(hit.usual)}), {confirmation(hit)}, {age(hit.at)} ago
+      </span>
     </FeedEntry>
   {:else}
     <div class="dim">

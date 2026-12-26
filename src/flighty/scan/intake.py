@@ -119,8 +119,9 @@ def _sibling_routes(app: App, deal: Deal) -> list[tuple[str, str]]:
 
 def _apply_watch_rules(app: App, quotes: list[Quote]) -> None:
     watch_rules = rules.load_rules(app.db, app.index)
-    for match in rules.new_matches(app.db, watch_rules, quotes):
-        app.alerter.announce_rule_match(match)
+    matches = rules.new_matches(app.db, watch_rules, quotes)
+    app.alerter.announce_rule_matches(matches)
+    for match in matches:
         app.events.publish("deal", {"rule": match.rule.name})
     for quote in rules.unconfirmed_matches(watch_rules, quotes):
         _check_live(app, quote)

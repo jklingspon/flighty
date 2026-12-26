@@ -202,6 +202,7 @@ describe('side panes', () => {
         confirmed_one_way: 950,
         confirmed_round_trip: 1800,
       }),
+      collapse({ id: 3, destination: 'MAD', city: 'Madrid', checked_at: T_NOW }),
     ];
     fakeApi({ ...EMPTY_FEED, 'GET collapses': () => ({ hits, cycle_age_s: 6 * HOUR }) });
     render(Feed);
@@ -209,9 +210,10 @@ describe('side panes', () => {
     const collapses = textOf(pane('price collapses'));
     expect(collapses).toContain('your destinations last swept within 6h');
     expect(collapses).toContain(
-      '$900 LAX > LIS Lisbon biz, Sat 05/02/26 usually $2,400, live search pending, 2h ago',
+      '$900 LAX > LIS Lisbon biz, Sat 05/02/26 half its usual sweep price or less ($2,400), live search pending, 2h ago',
     );
     expect(collapses).toContain('live one way $950, live round trip $1,800');
+    expect(collapses).toContain('live search found no fare');
   });
 
   it('lists the cheapest dates and split tickets of a watch rule, then its matches', async () => {

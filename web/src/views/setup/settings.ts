@@ -33,6 +33,7 @@ export const SETTING_NOTES: Record<string, string> = {
   'skiplag.min_saving_ratio': 'smallest hidden-city saving kept',
   'alert.digest_interval_min': 'minutes between Discord digests of ordinary deals',
   'alert.route_cooldown_h': 'hours before the same route alerts again',
+  'alert.phone_percent_below': 'percent below the typical price at which a deal reaches the phone',
   'alert.discord_webhook_url': 'Discord webhook address',
   'alert.ntfy_url': 'ntfy topic address for urgent phone alerts',
   'alert.silence_after_min': 'minutes without an answer from a source before a warning is sent',

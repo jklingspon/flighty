@@ -55,6 +55,7 @@ class Maintenance:
         return [
             ("age", FARE_AGEING_INTERVAL_S, self.age_fares),
             ("digest", digest_s, self._app.alerter.flush_digest),
+            ("unsent", SECONDS_PER_MINUTE, self._app.alerter.retry_unsent),
             ("priors", SECONDS_PER_HOUR, self.refit_priors),
             ("tips", TIPS_INTERVAL_S, self.pull_tips),
             ("watchdog", WATCHDOG_INTERVAL_S, self.check_silence),

@@ -309,7 +309,15 @@ CREATE TABLE IF NOT EXISTS sentinel_hit (
     reason TEXT NOT NULL,
     confirmed_one_way REAL,
     confirmed_round_trip REAL,
-    return_date TEXT NOT NULL DEFAULT ''
+    return_date TEXT NOT NULL DEFAULT '',
+    checked_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS unsent_alert (
+    id INTEGER PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    channel TEXT NOT NULL CHECK (channel IN ('discord', 'phone')),
+    message TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS hunt_cell (

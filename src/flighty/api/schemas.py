@@ -127,6 +127,7 @@ class Collapse(Ticket, DestinationPlace):
     reason: str
     confirmed_one_way: float | None
     confirmed_round_trip: float | None
+    checked_at: int | None
 
 
 class CollapseSweep(BaseModel):

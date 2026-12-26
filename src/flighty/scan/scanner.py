@@ -141,9 +141,10 @@ class Scanner:
         app.throttles["google"].min_interval_s = app.settings.get("scan.min_interval_s")
         if self._prober.budget_spent():
             return False
-        if verify_next_deal(app, self._prober):
-            return True
         job = jobs.next_search_job(app.db)
+        is_urgent = job is not None and job.is_urgent
+        if not is_urgent and verify_next_deal(app, self._prober):
+            return True
         if job:
             self._run_search_job(job)
             return True
@@ -293,13 +294,15 @@ class Scanner:
         return findings
 
     def _raise_collapses(self, quotes: list[Quote]) -> None:
-        for collapse in sentinel.judge_sweep(self._app, quotes):
-            self._raise_collapse(collapse)
+        app = self._app
+        collapses = sentinel.judge_sweep(app, quotes)
+        for collapse in collapses:
+            self._store_collapse(collapse)
+        app.alerter.announce_collapses(collapses)
 
-    def _raise_collapse(self, collapse: sentinel.Collapse) -> None:
+    def _store_collapse(self, collapse: sentinel.Collapse) -> None:
         app = self._app
         hit_id = sentinel.store_hit(app.db, collapse)
-        app.alerter.announce_collapse(collapse)
         app.events.publish("deal", {"collapse": hit_id})
         jobs.enqueue_collapse_check(
             app.db, hit_id, collapse.quote, app.settings.get("trip.max_stops")
@@ -311,6 +314,9 @@ class Scanner:
         if findings is not None:
             self._record_search(job, findings)
         jobs.finish_job(app.db, job.id, findings is not None)
+        checked = sentinel.close_check(app.db, job.tag)
+        if checked:
+            app.alerter.announce_checked_collapse(checked)
         app.events.publish("job", {"tag": job.tag})
 
     def _record_search(self, job: jobs.SearchJob, findings: Findings) -> None:

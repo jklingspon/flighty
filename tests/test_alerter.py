@@ -13,9 +13,10 @@ from flighty.alerts.alerter import (
 from flighty.alerts.rules import Match, WatchRule
 from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.db import insert_into
+from flighty.db.rows import SentinelHit
 from flighty.links import SEARCH_PAGE
 from flighty.providers import Quote
-from flighty.scan.sentinel import Collapse
+from flighty.scan.sentinel import BELOW_FLOOR, Collapse
 from flighty.tips.reader import Tip
 
 HOOK = "https://discord.invalid/api/webhooks/1/token"
@@ -44,6 +45,7 @@ DEAL_DEFAULTS = {
     "verify_interval_s": 1800,
     "alerted_at": None,
     "alerted_price": None,
+    "expired_at": None,
 }
 STORE_DEAL = insert_into("deal", tuple(DEAL_DEFAULTS))
 TOKYO_RULE = WatchRule(
@@ -190,7 +192,7 @@ def test_a_mistake_fare_is_pushed_again_after_a_clear_price_drop(app, outbox):
 
 
 def test_a_mistake_on_a_route_announced_lately_at_a_similar_price_stays_quiet(app, outbox):
-    store_deal(app, state="expired", alerted_at=now(), alerted_price=125.0)
+    store_deal(app, state="expired", alerted_at=now(), alerted_price=125.0, expired_at=now())
     deal_id = store_deal(app, tier="mistake", price=120.0)
     app.alerter.announce_urgent(deal_id)
     assert outbox.messages == []
@@ -251,7 +253,7 @@ def test_a_price_collapse_is_announced_as_unconfirmed_with_its_usual_price(app, 
     quote = Quote(
         "LAX", "NRT", "2030-03-09", "", 1100.0, 0, "NH", 700, "", "google-explore", "business"
     )
-    app.alerter.announce_collapse(Collapse(quote, 2500.0, "half its usual sweep price or less"))
+    app.alerter.announce_collapses([Collapse(quote, 2500.0, "half its usual sweep price or less")])
     card = outbox.messages[0]["embeds"][0]
     (pushed,) = outbox.pushes
     assert card["title"] == "PRICE COLLAPSE LAX to NRT $1100"
@@ -265,14 +267,14 @@ def test_a_price_collapse_is_announced_as_unconfirmed_with_its_usual_price(app, 
 def test_a_collapsed_round_trip_is_announced_with_both_dates_and_its_booking_link(app, outbox):
     back, link = "2030-03-20", "https://kiwi.com/u/example"
     quote = Quote("LAX", "NRT", "2030-03-09", back, 400.0, 0, "NH", 700, "", "kiwi", link=link)
-    app.alerter.announce_collapse(Collapse(quote, 706.0, "below its usual cheapest date"))
+    app.alerter.announce_collapses([Collapse(quote, 706.0, "below its usual cheapest date")])
     card = outbox.messages[0]["embeds"][0]
     assert "economy, round trip 2030-03-09 to 2030-03-20" in card["description"]
     assert card["url"] == link
 
 
 def test_a_watched_trip_is_announced_with_its_ceiling_and_the_stored_booking_link(app, outbox):
-    app.alerter.announce_rule_match(Match(TOKYO_RULE, sweep_quote(link=STORED_LINK)))
+    app.alerter.announce_rule_matches([Match(TOKYO_RULE, sweep_quote(link=STORED_LINK))])
     card = outbox.messages[0]["embeds"][0]
     assert card["title"] == "WATCHED SAN to NRT $420"
     assert card["url"] == STORED_LINK
@@ -281,7 +283,7 @@ def test_a_watched_trip_is_announced_with_its_ceiling_and_the_stored_booking_lin
 
 
 def test_a_watched_trip_without_a_stored_link_opens_a_search_of_its_dates(app, outbox):
-    app.alerter.announce_rule_match(Match(TOKYO_RULE, sweep_quote()))
+    app.alerter.announce_rule_matches([Match(TOKYO_RULE, sweep_quote())])
     assert outbox.messages[0]["embeds"][0]["url"].startswith(SEARCH_PAGE)
 
 
@@ -327,7 +329,7 @@ def test_a_failed_edit_leaves_the_deal_expired_and_raises_nothing(app, outbox):
 
 
 def test_a_route_announced_within_the_cooldown_is_quiet_unless_clearly_cheaper(app, outbox):
-    store_deal(app, state="expired", alerted_at=now(), alerted_price=300.0)
+    store_deal(app, state="expired", alerted_at=now(), alerted_price=300.0, expired_at=now())
     similar_id = store_deal(app, price=290.0)
     assert app.alerter.flush_digest() == 0
     app.db.execute("UPDATE deal SET price = 260.0 WHERE id = ?", (similar_id,))
@@ -349,3 +351,104 @@ def test_an_announced_deal_returns_to_the_digest_after_a_clear_price_drop(app, o
     app.db.execute("UPDATE deal SET price = 290.0 WHERE id = ?", (deal_id,))
     assert app.alerter.flush_digest() == 1
     assert app.db.scalar("SELECT alerted_price FROM deal WHERE id = ?", (deal_id,)) == 290.0
+
+
+@pytest.mark.parametrize(
+    "earlier",
+    [
+        {"depart_date": "2030-04-20", "expired_at": now()},
+        {"depart_date": "2030-03-01", "expired_at": now() - 4 * SECONDS_PER_HOUR},
+    ],
+    ids=["another month", "gone for hours"],
+)
+def test_a_route_is_news_on_other_dates_and_when_a_gone_fare_returns(app, outbox, earlier):
+    store_deal(app, state="expired", alerted_at=now(), alerted_price=300.0, **earlier)
+    store_deal(app, price=290.0)
+    assert app.alerter.flush_digest() == 1
+
+
+def test_a_deal_far_below_its_typical_price_reaches_the_phone_without_being_a_mistake(app, outbox):
+    ordinary_id = store_deal(app, price=300.0)
+    app.alerter.announce_urgent(ordinary_id)
+    assert outbox.pushes == []
+    cheap_id = store_deal(app, destination="KIX", price=230.0)
+    app.alerter.announce_urgent(cheap_id)
+    (pushed,) = outbox.pushes
+    assert pushed["headers"]["Title"] == "Deal SAN to KIX $230"
+
+
+def test_the_collapses_of_one_sweep_share_one_message_on_the_phone(app, outbox):
+    reason = "30% or more below its usual cheapest date"
+    collapses = [
+        Collapse(
+            Quote("LAX", code, "2030-03-09", "", 200.0, 0, "NH", 700, "", "kiwi"), 500.0, reason
+        )
+        for code in ("NRT", "KIX", "CDG")
+    ]
+    app.alerter.announce_collapses(collapses)
+    (message,) = outbox.messages
+    (pushed,) = outbox.pushes
+    assert len(message["embeds"]) == 3
+    assert pushed["headers"]["Title"] == "3 price collapses"
+    assert b"LAX to KIX $200 (usually about $500), one way on 2030-03-09" in pushed["content"]
+
+
+def test_a_sweep_without_a_collapse_sends_nothing(app, outbox):
+    app.alerter.announce_collapses([])
+    assert (outbox.messages, outbox.pushes) == ([], [])
+
+
+def test_a_price_under_the_floor_is_not_called_usual(app, outbox):
+    quote = Quote("LAX", "NRT", "2030-03-09", "", 60.0, 0, "NH", 700, "", "google-explore")
+    app.alerter.announce_collapses([Collapse(quote, 105.0, BELOW_FLOOR)])
+    card = outbox.messages[0]["embeds"][0]
+    assert "floor for this distance $105" in card["description"]
+    assert "usually" not in card["description"]
+
+
+@pytest.mark.parametrize(
+    ("live_price", "title", "found"),
+    [
+        (430.0, "CONFIRMED LAX to NRT", "found $430"),
+        (900.0, "NOT CONFIRMED LAX to NRT", "found $900"),
+        (None, "NOT CONFIRMED LAX to NRT", "found no fare"),
+    ],
+)
+def test_a_collapse_is_confirmed_or_withdrawn_after_its_live_search(
+    app, outbox, live_price, title, found
+):
+    hit = SentinelHit(
+        1, 0, "LAX", "NRT", "economy", "2030-03-09", 410.0, 900.0, "", live_price, None, "", now()
+    )
+    app.alerter.announce_checked_collapse(hit)
+    card = outbox.messages[0]["embeds"][0]
+    assert card["title"] == title
+    assert found in card["description"]
+    assert outbox.pushes[0]["headers"]["Title"] == title
+
+
+def test_a_message_that_a_channel_did_not_take_is_sent_later(app, outbox):
+    outbox.discord_is_down = True
+    outbox.ntfy_status = 503
+    app.alerter.announce_tip(tip("Mistake fare: San Diego to Tokyo", mistake=True))
+    assert app.alerter.retry_unsent() == 0
+    outbox.discord_is_down = False
+    outbox.ntfy_status = 200
+    assert app.alerter.retry_unsent() == 2
+    assert outbox.messages[0]["embeds"][0]["title"] == "Mistake fare: San Diego to Tokyo"
+    assert app.alerter.retry_unsent() == 0
+
+
+def test_a_message_the_service_calls_malformed_is_not_sent_again(app, outbox):
+    outbox.ntfy_status = 400
+    app.alerter.announce_silence("google", 20)
+    app.alerter.retry_unsent()
+    assert app.db.scalar("SELECT COUNT(*) FROM unsent_alert") == 0
+
+
+def test_a_message_that_fails_for_six_hours_is_dropped(app, outbox):
+    outbox.ntfy_status = 503
+    app.alerter.announce_silence("google", 20)
+    app.db.execute("UPDATE unsent_alert SET created_at = created_at - 7 * 3600")
+    app.alerter.retry_unsent()
+    assert app.db.scalar("SELECT COUNT(*) FROM unsent_alert") == 0

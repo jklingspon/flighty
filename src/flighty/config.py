@@ -33,6 +33,7 @@ DEFAULT_SETTINGS: dict[str, SettingValue] = {
     "skiplag.min_saving_ratio": 0.2,
     "alert.digest_interval_min": 60,
     "alert.route_cooldown_h": 24,
+    "alert.phone_percent_below": 60,
     "alert.discord_webhook_url": "",
     "alert.ntfy_url": "",
     "alert.silence_after_min": 60,
