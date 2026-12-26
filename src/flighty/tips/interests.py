@@ -26,6 +26,7 @@ class Interests:
     places: Places
     origin_keywords: list[str]
     wanted: frozenset[str]
+    home: frozenset[str]
 
     def subject_of(self, title: str) -> Subject:
         route = find_route(title, self._names_place)
@@ -34,12 +35,12 @@ class Interests:
         origin = match_origin(route.departure, self.origin_keywords)
         if origin or not route.both_ways:
             return Subject(origin, self._airports_in(route.arrival, from_home=bool(origin)))
-        return self._subject_of_the_way_back(route)
+        return self._subject_of_either_way(route)
 
-    def _subject_of_the_way_back(self, route: Route) -> Subject:
+    def _subject_of_either_way(self, route: Route) -> Subject:
         origin = match_origin(route.arrival, self.origin_keywords)
-        far_end = route.departure if origin else route.arrival
-        return Subject(origin, self._airports_in(far_end, from_home=bool(origin)))
+        ends = f"{route.departure}, {route.arrival}" if origin else route.arrival
+        return Subject(origin, self._airports_in(ends, from_home=bool(origin)))
 
     def _subject_without_route(self, title: str) -> Subject:
         if not is_about_flights(title):
@@ -54,7 +55,7 @@ class Interests:
 
     def _airports_in(self, text: str, from_home: bool) -> tuple[str, ...]:
         """From home any place counts. From elsewhere only the wanted ones do."""
-        named = self.places.airports_in(text)
+        named = [code for code in self.places.airports_in(text) if code not in self.home]
         wanted = [code for code in named if code in self.wanted]
         airports = wanted or (named if from_home else [])
         return busiest_for_one_search(self.db, airports, "destination")
@@ -66,6 +67,7 @@ def load_interests(app: App) -> Interests:
         places=Places(app.index),
         origin_keywords=origin_keywords(app),
         wanted=frozenset(enabled_airports(app.db, app.index, "destination")),
+        home=frozenset(enabled_airports(app.db, app.index, "origin")),
     )
 
 

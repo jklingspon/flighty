@@ -13,14 +13,15 @@ CODE_PATTERN = re.compile(r"\b[A-Z]{3}\b(?!\s[A-Z]{4,})")
 OTHER_CITY_NAMES = {
     "bali": ("DPS",),
     "cebu": ("CEB",),
-    "hawaii": ("HNL", "OGG", "KOA", "LIH"),
+    "dallas": ("DFW", "DAL"),
+    "denpasar": ("DPS",),
+    "gothenburg": ("GOT",),
     "kona": ("KOA",),
     "macao": ("MFM",),
     "maui": ("OGG",),
     "new mexico": ("ABQ",),
     "new york": ("JFK", "EWR", "LGA"),
     "rio": ("GIG", "SDU"),
-    "san jose, costa rica": ("SJO",),
     "washington": ("IAD", "DCA", "BWI"),
 }
 CITY_CODES = {
@@ -45,6 +46,7 @@ REGION_COUNTRIES = {
     "scandinavia": ("DK", "NO", "SE"),
     "southeast asia": ("ID", "KH", "LA", "MY", "PH", "SG", "TH", "VN"),
 }
+HAWAII = ("HNL", "OGG", "KOA", "LIH")
 
 
 class Places:
@@ -97,6 +99,7 @@ class Places:
             known = [code for code in codes if code in self._index]
             if known:
                 self._cities[name] = known
+        self._regions["hawaii"] = [code for code in HAWAII if code in self._index]
         large = [airport for airport in self._index.all() if airport.size == "large"]
         for name, country_code in OTHER_COUNTRY_NAMES.items():
             for airport in large:
@@ -107,7 +110,8 @@ class Places:
 def folded(text: str) -> str:
     """Lower case without accents, so that Reykjavik and REYKJAVÍK are one name."""
     letters = unicodedata.normalize("NFKD", text.replace("\N{RIGHT SINGLE QUOTATION MARK}", "'"))
-    return "".join(letter for letter in letters if not unicodedata.combining(letter)).lower()
+    plain = "".join(letter for letter in letters if not unicodedata.combining(letter)).lower()
+    return re.sub(r"\bsouth[ -]east\b", "southeast", plain)
 
 
 def _spellings(city: str) -> list[str]:

@@ -115,6 +115,11 @@ def world(app):
         ("LAX flight deal, Tokyo $400", "LAX", {"NRT", "HND"}),
         ("San Diego to Timbuktu for $900", "San Diego", set()),
         ("Several US cities to Tokyo for $410", "", {"NRT", "HND"}),
+        ("Flights to/from Los Angeles/Lisbon. Nonstop. $527", "Los Angeles", {"LIS"}),
+        ("Los Angeles to Atlantis (Atlantic) $791 - Air Canada / Singapore", "Los Angeles", set()),
+        ("Los Angeles to South East Asia from $556", "Los Angeles", {"SIN"}),
+        ("Los Angeles to Hawaii for $267", "Los Angeles", {"KOA"}),
+        ("Ryanair leaves Paris and returns to Lisbon", "", set()),
     ],
 )
 def test_a_title_is_read_as_a_departure_and_the_airports_it_goes_to(

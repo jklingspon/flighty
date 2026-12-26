@@ -53,15 +53,15 @@ class Route:
 
 
 def find_route(title: str, names_place: Callable[[str], bool]) -> Route | None:
-    """The split with a known place on both sides, else the first with one on either side."""
+    """The first split that leaves from a known place, else the first to a known place."""
+    if not is_about_flights(title):
+        return None
     splits = _splits(title)
     for route in splits:
-        if names_place(AIRLINE.sub("", route.departure)) and names_place(route.arrival):
+        leaves_from_place = names_place(AIRLINE.sub("", route.departure))
+        if leaves_from_place and _could_be_a_place(route.arrival, names_place):
             return route
-    for route in splits:
-        if _starts_both_with_names(route) and names_place(f"{route.departure}, {route.arrival}"):
-            return route
-    return None
+    return next((route for route in splits if route.departure and names_place(route.arrival)), None)
 
 
 def _splits(title: str) -> list[Route]:
@@ -98,7 +98,7 @@ def is_gone(title: str) -> bool:
 
 
 def is_about_flights(title: str) -> bool:
-    return bool(FLIGHT_PATTERN.search(title))
+    return bool(FLIGHT_PATTERN.search(title) or PRICE_PATTERN.search(title))
 
 
 def _currency_of(price: re.Match) -> str:
@@ -114,5 +114,5 @@ def _places_part(text: str) -> str:
     return END_OF_PLACES.split(text, maxsplit=1)[0].strip()
 
 
-def _starts_both_with_names(route: Route) -> bool:
-    return route.departure[:1].isupper() and route.arrival[:1].isupper()
+def _could_be_a_place(text: str, names_place: Callable[[str], bool]) -> bool:
+    return text[:1].isupper() or names_place(text)
