@@ -1,12 +1,13 @@
 """Backtest of the drop signal against the price histories that Google gives per trip.
 
-A model fitted on the older prices judges each held-out day of a history, and the days that follow
-show whether the fare did drop.
+A model fitted on the older prices judges one held-out day of each history, and the days that
+follow show whether the fare did drop.
 """
 
 import json
 import sqlite3
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -21,7 +22,7 @@ from flighty.learn.booking_window import (
     drop_chances,
     verdict_of,
 )
-from flighty.learn.features import route_levels, training_set
+from flighty.learn.features import Route, levels_of, price_samples, training_set
 from flighty.learn.model import MIN_TRAINING_ROWS, TimingModel, fit
 from flighty.trip import Trip
 
@@ -47,10 +48,13 @@ def calibrate_latest(app: App) -> list[VerdictRate]:
     """Stores, for the newest model, how often each verdict was followed by a drop in backtest."""
     run_id = app.db.scalar("SELECT MAX(id) FROM model_run")
     t_held_out = now() - HELD_OUT_DAYS * SECONDS_PER_DAY
-    cases = _cases(app, t_held_out)
-    model = _model_of_older_prices(app, t_held_out)
-    if run_id is None or model is None or not cases:
+    older = [sample for sample in price_samples(app) if sample.seen_at < t_held_out]
+    levels = levels_of(older)
+    known = training_set(app, older, levels)
+    cases = _cases(app, levels, t_held_out)
+    if run_id is None or len(known) < MIN_TRAINING_ROWS or not cases:
         return []
+    model = TimingModel(fit(known))
     chances = drop_chances(app, model, [case.offer for case in cases])
     verdicts = [verdict_of(chance) for chance in chances]
     signals = Counter(verdicts)
@@ -70,16 +74,8 @@ def hit_rates(db: Database, run_id: int | None) -> dict[str, VerdictRate]:
     return {rate.verdict: rate for rate in stored}
 
 
-def _model_of_older_prices(app: App, t_held_out: int) -> TimingModel | None:
-    features, targets, times = training_set(app)
-    is_older = times < t_held_out
-    if is_older.sum() < MIN_TRAINING_ROWS:
-        return None
-    return TimingModel(fit(features[is_older], targets[is_older]))
-
-
-def _cases(app: App, t_held_out: int) -> list[Case]:
-    levels = route_levels(app)
+def _cases(app: App, levels: Mapping[Route, float], t_held_out: int) -> list[Case]:
+    """At most one case per trip, since the prices of one trip on successive days are alike."""
     histories = app.db.query(
         "SELECT origin, destination, depart_date, return_date, points FROM fare_history"
     )
@@ -88,7 +84,7 @@ def _cases(app: App, t_held_out: int) -> list[Case]:
         trip = _trip(history)
         level = levels.get((trip.origin, trip.destination, trip.kind))
         if level is not None and trip.origin in app.index and trip.destination in app.index:
-            cases += _trip_cases(trip, level, json.loads(history["points"]), t_held_out)
+            cases += _trip_cases(trip, level, json.loads(history["points"]), t_held_out)[:1]
     return cases
 
 

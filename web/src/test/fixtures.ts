@@ -398,7 +398,7 @@ export function timing(overrides: Partial<Timing> = {}): Timing {
       ],
       best_window: { from_lead_days: 45, to_lead_days: 21 },
     },
-    signal: { probability: 0.12, verdict: 'buy', measured_rate: null, backtested: 0 },
+    signal: { verdict: 'buy', drop_rate: 0.12, backtested: 40 },
     ...overrides,
   };
 }

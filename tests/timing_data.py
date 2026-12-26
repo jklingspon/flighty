@@ -32,7 +32,11 @@ def seed_observations(app, count: int = OBSERVATIONS) -> None:
         "VALUES (:seen_at, 'google', 'SAN', 'NRT', :depart_date, :price, 1)",
         rows,
     )
+    know_level(app)
+
+
+def know_level(app) -> None:
     app.db.execute(
         "INSERT INTO route_stat VALUES ('SAN', 'NRT', 'ow', ?1, ?2, ?2, 0.1, 400, ?3)",
-        (count, math.log(ROUTE_LEVEL), now()),
+        (OBSERVATIONS, math.log(ROUTE_LEVEL), now()),
     )

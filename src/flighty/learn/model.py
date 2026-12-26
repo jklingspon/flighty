@@ -3,6 +3,7 @@
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+from zlib import crc32
 
 import lightgbm as lgb
 import numpy as np
@@ -11,13 +12,24 @@ from flighty.app import App
 from flighty.clock import now
 from flighty.db import insert_into, named
 from flighty.db.rows import ModelRun
-from flighty.learn.features import CATEGORICAL_FEATURES, FEATURE_NAMES, training_set
+from flighty.learn.features import (
+    CATEGORICAL_FEATURES,
+    FEATURE_NAMES,
+    PriceSample,
+    TrainingSet,
+    levels_of,
+    price_samples,
+    route_levels,
+    training_set,
+)
+from flighty.trip import Trip
 
 logger = logging.getLogger(__name__)
 QUANTILES = (0.1, 0.5, 0.9)
 MEDIAN = 0.5
 MIN_TRAINING_ROWS = 3000
 VALIDATION_SHARE = 0.2
+TEST_TRIP_FOLDS = 5
 BOOSTING_ROUNDS = 300
 BOOSTER_PARAMS = {
     "objective": "quantile",
@@ -46,6 +58,9 @@ class HeldOutErrors:
     baseline: float
 
 
+NOT_MEASURED = HeldOutErrors(model=0.0, baseline=0.0)
+
+
 @dataclass
 class TimingModel:
     boosters: dict[float, lgb.Booster]
@@ -59,27 +74,40 @@ class TimingModel:
 
 
 def train_and_save(app: App) -> TrainingReport | None:
-    features, targets, _ = training_set(app)
-    if len(targets) < MIN_TRAINING_ROWS:
-        logger.info("timing model needs %d rows, has %d", MIN_TRAINING_ROWS, len(targets))
+    samples = price_samples(app)
+    known = training_set(app, samples, route_levels(app))
+    if len(known) < MIN_TRAINING_ROWS:
+        logger.info("timing model needs %d rows, has %d", MIN_TRAINING_ROWS, len(known))
         return None
-    final = fit(features, targets)
-    directory = _save(app, final)
-    errors = _held_out_errors(features, targets)
-    report = TrainingReport(len(targets), errors.model, errors.baseline)
+    directory = _save(app, fit(known))
+    errors = _held_out_errors(app, samples)
+    report = TrainingReport(len(known), errors.model, errors.baseline)
     app.db.execute(STORE_RUN, named(report) | {"trained_at": now(), "path": directory.name})
     return report
 
 
-def _held_out_errors(features: np.ndarray, targets: np.ndarray) -> HeldOutErrors:
-    """Fits the median on the older rows and measures it on the newest fifth."""
-    split = int(len(targets) * (1 - VALIDATION_SHARE))
-    median = _fit_quantile(features[:split], targets[:split], MEDIAN)
-    predicted = median.predict(features[split:])
+def _held_out_errors(app: App, samples: list[PriceSample]) -> HeldOutErrors:
+    """Fits the median on older prices and measures it on newer prices of other trips.
+
+    The usual price of each route comes from the older prices as well.
+    """
+    split = int(len(samples) * (1 - VALIDATION_SHARE))
+    older = [sample for sample in samples[:split] if not _is_test_trip(sample.trip)]
+    newer = [sample for sample in samples[split:] if _is_test_trip(sample.trip)]
+    levels = levels_of(older)
+    test = training_set(app, newer, levels)
+    if not len(test):
+        return NOT_MEASURED
+    median = _fit_quantile(training_set(app, older, levels), MEDIAN)
+    predicted = median.predict(test.features)
     return HeldOutErrors(
-        model=float(np.mean(np.abs(predicted - targets[split:]))),
-        baseline=float(np.mean(np.abs(targets[split:]))),
+        model=float(np.mean(np.abs(predicted - test.targets))),
+        baseline=float(np.mean(np.abs(test.targets))),
     )
+
+
+def _is_test_trip(trip: Trip) -> bool:
+    return crc32(repr(trip).encode()) % TEST_TRIP_FOLDS == 0
 
 
 def load_latest(app: App) -> TimingModel | None:
@@ -99,14 +127,14 @@ def load_latest(app: App) -> TimingModel | None:
     return TimingModel(boosters, run.id)
 
 
-def fit(features: np.ndarray, targets: np.ndarray) -> dict[float, lgb.Booster]:
-    return {quantile: _fit_quantile(features, targets, quantile) for quantile in QUANTILES}
+def fit(known: TrainingSet) -> dict[float, lgb.Booster]:
+    return {quantile: _fit_quantile(known, quantile) for quantile in QUANTILES}
 
 
-def _fit_quantile(features: np.ndarray, targets: np.ndarray, quantile: float) -> lgb.Booster:
+def _fit_quantile(known: TrainingSet, quantile: float) -> lgb.Booster:
     dataset = lgb.Dataset(
-        features,
-        label=targets,
+        known.features,
+        label=known.targets,
         feature_name=FEATURE_NAMES,
         categorical_feature=CATEGORICAL_FEATURES,
         free_raw_data=False,

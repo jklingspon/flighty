@@ -4,7 +4,15 @@ from datetime import date
 
 import pytest
 
-from flighty.learn.features import FEATURE_NAMES, feature_row, route_levels, training_set
+from flighty.learn.features import (
+    FEATURE_NAMES,
+    PriceSample,
+    feature_row,
+    levels_of,
+    price_samples,
+    route_levels,
+    training_set,
+)
 from flighty.trip import Trip
 from stored import store_row
 
@@ -117,12 +125,13 @@ def test_training_targets_are_log_prices_against_the_usual_price_in_order_of_tim
     observe(app, "NRT", 2 * USUAL_USD, T_THIRD)
     observe(app, "NRT", USUAL_USD / 2, T_FIRST, stops=0)
     keep_google_history(app, "NRT", [[T_SECOND, USUAL_USD], [T_SECOND + 1, 0]])
-    features, targets, times = training_set(app)
-    stops = features[:, FEATURE_NAMES.index("stops")]
-    assert list(times) == [T_FIRST, T_SECOND, T_THIRD]
-    assert list(targets) == pytest.approx([-math.log(2), 0.0, math.log(2)])
+    samples = price_samples(app)
+    known = training_set(app, samples, route_levels(app))
+    stops = known.features[:, FEATURE_NAMES.index("stops")]
+    assert [sample.seen_at for sample in samples] == [T_FIRST, T_SECOND, T_THIRD]
+    assert list(known.targets) == pytest.approx([-math.log(2), 0.0, math.log(2)])
     assert list(stops) == [0, -1, 1]
-    assert features.shape == (3, len(FEATURE_NAMES))
+    assert known.features.shape == (3, len(FEATURE_NAMES))
 
 
 def test_prices_of_routes_without_a_usual_price_or_known_airports_are_left_out(app):
@@ -132,11 +141,16 @@ def test_prices_of_routes_without_a_usual_price_or_known_airports_are_left_out(a
     observe(app, "CDG", 450.0, T_FIRST)
     observe(app, "ZZZ", 450.0, T_FIRST)
     observe(app, "NRT", 450.0, T_SECOND)
-    _, targets, times = training_set(app)
-    assert list(times) == [T_SECOND]
-    assert list(targets) == pytest.approx([math.log(450.0 / USUAL_USD)])
+    known = training_set(app, price_samples(app), route_levels(app))
+    assert list(known.targets) == pytest.approx([math.log(450.0 / USUAL_USD)])
 
 
 def test_without_prices_the_training_set_is_empty(app):
-    features, targets, times = training_set(app)
-    assert (len(features), len(targets), len(times)) == (0, 0, 0)
+    assert len(training_set(app, price_samples(app), route_levels(app))) == 0
+
+
+def test_the_usual_price_within_some_samples_needs_five_of_them():
+    tokyo, paris = Trip("SAN", "NRT", FRIDAY), Trip("SAN", "CDG", FRIDAY)
+    samples = [PriceSample(tokyo, 1, price, T_FIRST) for price in (400, 500, 600, 700, 5000)]
+    samples += [PriceSample(paris, 1, 300.0, T_FIRST)] * 4
+    assert levels_of(samples) == {("SAN", "NRT", "ow"): pytest.approx(math.log(600))}

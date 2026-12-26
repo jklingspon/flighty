@@ -3,9 +3,12 @@
 import json
 import math
 import sqlite3
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from operator import attrgetter
+from statistics import median
 
 import numpy as np
 
@@ -40,6 +43,19 @@ class PriceSample:
     price: float
     seen_at: int
 
+    @property
+    def route(self) -> Route:
+        return self.trip.origin, self.trip.destination, self.trip.kind
+
+
+@dataclass(frozen=True)
+class TrainingSet:
+    features: np.ndarray
+    targets: np.ndarray
+
+    def __len__(self) -> int:
+        return len(self.targets)
+
 
 def feature_row(app: App, trip: Trip, stops: int | None, seen_day: date) -> list[float] | None:
     km = app.index.distance_km(trip.origin, trip.destination)
@@ -60,22 +76,37 @@ def feature_row(app: App, trip: Trip, stops: int | None, seen_day: date) -> list
     ]
 
 
-def training_set(app: App) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Features, targets and observation times, ordered by time."""
-    levels = route_levels(app)
-    samples = sorted(_observed_prices(app) + _google_history_prices(app), key=attrgetter("seen_at"))
-    features, targets, times = [], [], []
+def price_samples(app: App) -> list[PriceSample]:
+    """Every stored price, oldest first."""
+    return sorted(_observed_prices(app) + _google_history_prices(app), key=attrgetter("seen_at"))
+
+
+def training_set(
+    app: App, samples: Iterable[PriceSample], levels: Mapping[Route, float]
+) -> TrainingSet:
+    """Leaves out the samples of routes that have no usual price or an unknown airport."""
+    features, targets = [], []
     for sample in samples:
-        trip = sample.trip
-        level = levels.get((trip.origin, trip.destination, trip.kind))
+        level = levels.get(sample.route)
         seen_day = datetime.fromtimestamp(sample.seen_at).date()
-        vector = feature_row(app, trip, sample.stops, seen_day) if level is not None else None
+        vector = feature_row(app, sample.trip, sample.stops, seen_day) if level else None
         if vector is None:
             continue
         features.append(vector)
         targets.append(math.log(sample.price) - level)
-        times.append(sample.seen_at)
-    return np.array(features, dtype=float), np.array(targets), np.array(times)
+    return TrainingSet(np.array(features, dtype=float), np.array(targets))
+
+
+def levels_of(samples: Iterable[PriceSample]) -> dict[Route, float]:
+    """Usual log price per route in these samples alone, for a test on prices outside them."""
+    log_prices = defaultdict(list)
+    for sample in samples:
+        log_prices[sample.route].append(math.log(sample.price))
+    return {
+        route: median(prices)
+        for route, prices in log_prices.items()
+        if len(prices) >= MIN_ROUTE_HISTORY
+    }
 
 
 def route_levels(app: App) -> dict[Route, float]:

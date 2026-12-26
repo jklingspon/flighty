@@ -60,7 +60,7 @@ def test_each_verdict_gets_the_share_of_held_out_fares_that_did_drop(app):
     keep_history(app, DEPARTS_SOON, overpriced_until_it_fell())
     keep_history(app, DEPARTS_LATER, steady_at_the_usual_price())
     calibrate_latest(trained(app))
-    assert stored_rates(app) == {"wait": (14, 14), "buy": (18, 0)}
+    assert stored_rates(app) == {"wait": (1, 1), "buy": (1, 0)}
 
 
 def test_a_later_backtest_of_the_same_model_replaces_its_rates(app):
@@ -68,7 +68,7 @@ def test_a_later_backtest_of_the_same_model_replaces_its_rates(app):
     calibrate_latest(trained(app))
     keep_history(app, DEPARTS_LATER, steady_at_the_usual_price())
     calibrate_latest(app)
-    assert stored_rates(app) == {"wait": (14, 14), "buy": (18, 0)}
+    assert stored_rates(app) == {"wait": (1, 1), "buy": (1, 0)}
 
 
 def test_histories_of_unknown_routes_and_points_without_a_price_are_left_out(app):
@@ -76,7 +76,7 @@ def test_histories_of_unknown_routes_and_points_without_a_price_are_left_out(app
     keep_history(app, DEPARTS_SOON, overpriced_until_it_fell(), destination="CDG")
     keep_history(app, DEPARTS_SOON, overpriced_until_it_fell(), destination="ZZZ")
     calibrate_latest(trained(app))
-    assert stored_rates(app) == {"buy": (15, 0)}
+    assert stored_rates(app) == {"buy": (1, 0)}
 
 
 def test_nothing_is_stored_without_a_model_or_without_held_out_prices(app):

@@ -150,24 +150,24 @@ describe('RouteView', () => {
     expect(bodyRows(pane('cheapest current fares'))).toEqual([]);
   });
 
-  it('gives the booking verdict with its odds and cheapest window', async () => {
+  it('gives the booking verdict with its backtest and the cheapest window', async () => {
     await renderRoute();
     const booking = textOf(pane('booking window'));
-    expect(booking).toContain('buy 12% chance of a 10% drop within 14 days');
+    expect(booking).toContain('buy 12% of 40 similar fares fell 10% within 14 days');
     expect(booking).toContain('cheapest between 45 and 21 days before departure');
     expect(chart('typical price by days before departure')).toBeTruthy();
-    expect(booking).not.toContain('backtest');
   });
 
-  it('adds how often the verdict held in the backtest when that was measured', async () => {
-    const measured = timing({
-      signal: { probability: 0.6, verdict: 'wait', measured_rate: 0.75, backtested: 40 },
+  it('gives no verdict without a backtest and names a single cheapest week', async () => {
+    const { points } = timing().curve;
+    const unmeasured = timing({
+      signal: null,
+      curve: { points, best_window: { from_lead_days: 25, to_lead_days: 25 } },
     });
-    await renderRoute({ 'GET route': () => routeData({ timing: { rt: measured } }) });
-    expect(textOf(pane('booking window'))).toContain(
-      'wait 60% chance of a 10% drop within 14 days ' +
-        'in the backtest 75% of the 40 fares with this verdict fell 10% within 14 days',
-    );
+    await renderRoute({ 'GET route': () => routeData({ timing: { rt: unmeasured } }) });
+    const booking = textOf(pane('booking window'));
+    expect(booking).toContain('too few similar fares to say whether to wait');
+    expect(booking).toContain('cheapest about 25 days before departure');
   });
 
   it('lists the cheapest fares of both kinds by price and marks a stale one', async () => {

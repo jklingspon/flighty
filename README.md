@@ -480,14 +480,17 @@ A LightGBM quantile model learns how lead time, weekday, month and trip length m
 the typical price of its route. It trains once a day when at least 3,000 price points exist.
 Google's 60-day history of each searched trip counts toward that number.
 
-The Route view shows the expected price by days before departure and a buy, hold or wait signal
-with the estimated chance of a 10% drop within 14 days. The System view reports the model's error
-on held-out recent data beside the error of the route median alone. A model that does worse than
-the median is withheld.
+The Route view shows the expected price by days before departure and a buy, hold or wait signal.
+The System view reports the model's error beside the error of the route median alone. Both are
+measured on the newest fifth of the prices, on trips left out of the training, and both take the
+route median from the older prices. A model that does worse than the median is withheld.
 
-After each training a backtest refits the model on prices older than 30 days and judges every
-later price point. The Route view shows the result beside the estimate, as the share of fares
-with the same signal that fell 10% within 14 days.
+The signal comes from a backtest after each training. The model is refitted on prices older than
+30 days and sorts one later price of each trip into fares likely to fall, unlikely to fall and in
+between. The share of each group that did fall 10% within 14 days is then counted. The signal of a
+current fare is wait when at least 50% of its group fell, buy when at most 25% did, and hold
+otherwise. A group of fewer than 30 fares gives no signal. Google's histories exist only for trips
+that flighty searched, which are cheaper than average, so the shares lean toward such trips.
 
 ## SCHEDULING
 

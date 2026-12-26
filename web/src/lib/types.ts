@@ -337,17 +337,11 @@ export type TripHistory = { fare: Fare; points: { at: number; price: number }[] 
 
 export type CurvePoint = { lead_days: number; low: number; typical: number; high: number };
 
+export type BestWindow = { from_lead_days: number; to_lead_days: number };
+
 export type Timing = {
-  curve: {
-    points: CurvePoint[];
-    best_window: { from_lead_days: number; to_lead_days: number } | null;
-  };
-  signal: {
-    probability: number;
-    verdict: 'buy' | 'hold' | 'wait';
-    measured_rate: number | null;
-    backtested: number;
-  };
+  curve: { points: CurvePoint[]; best_window: BestWindow | null };
+  signal: { verdict: 'buy' | 'hold' | 'wait'; drop_rate: number; backtested: number } | null;
 };
 
 export type TrackedFlight = FlightDetails & {

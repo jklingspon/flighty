@@ -11,8 +11,9 @@ from flighty.api.decoration import place, shown, ticket
 from flighty.app import App
 from flighty.clock import SECONDS_PER_DAY, now, today
 from flighty.db.rows import Fare, RouteStat, VerdictRate
-from flighty.learn.booking_window import booking_curve, drop_probability
+from flighty.learn.booking_window import booking_curve, drop_signal
 from flighty.learn.calibration import hit_rates
+from flighty.learn.features import route_levels
 from flighty.learn.model import TimingModel, load_latest
 from flighty.scan import flight_log, jobs
 from flighty.scan.flight_log import TrackedFlight
@@ -43,7 +44,7 @@ def route_detail(app: App, origin: str, destination: str) -> schemas.RouteData:
         one_ways=[_listed(fare) for fare in one_ways],
         lengths=best_by_length(round_trips),
         history=_history(app, origin, destination),
-        timing=_timing(app, stats, cheapest_by_kind),
+        timing=_timing(app, cheapest_by_kind),
         trip_history=_trip_history(app, round_trips or one_ways),
         flights=_tracked_flights(app, origin, destination),
         sweep=jobs.progress(app.db, jobs.sweep_tag(origin, destination)),
@@ -92,19 +93,17 @@ def _history(app: App, origin: str, destination: str) -> list[schemas.HistoryDay
     return app.db.select(schemas.HistoryDay, DAILY_LOWS, (origin, destination, since))
 
 
-def _timing(
-    app: App, stats: list[RouteStat], cheapest_by_kind: dict[str, Fare | None]
-) -> schemas.RouteTiming:
+def _timing(app: App, cheapest_by_kind: dict[str, Fare | None]) -> schemas.RouteTiming:
     """The booking curve and the buy or wait signal of the cheapest fare of each kind."""
     model = load_latest(app)
     if model is None:
         return schemas.RouteTiming(available=False)
-    levels = {stat.kind: stat.median_log for stat in stats}
+    levels = route_levels(app)
     judge = partial(_fare_timing, app, model, hit_rates(app.db, model.run_id))
     judged = {
-        kind: judge(fare, levels[kind])
+        kind: judge(fare, levels[fare.origin, fare.destination, kind])
         for kind, fare in cheapest_by_kind.items()
-        if fare is not None and kind in levels
+        if fare is not None and (fare.origin, fare.destination, kind) in levels
     }
     return schemas.RouteTiming(available=True, **judged)
 
@@ -115,7 +114,7 @@ def _fare_timing(
     return schemas.Timing(
         fare=_listed(fare),
         curve=booking_curve(app, model, fare, level),
-        signal=drop_probability(app, model, fare, level, rates),
+        signal=drop_signal(app, model, fare, level, rates),
     )
 
 

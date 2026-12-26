@@ -4,6 +4,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
+from itertools import takewhile
 from statistics import NormalDist
 
 import numpy as np
@@ -23,6 +24,7 @@ DECILE_SPAN_IN_SIGMAS = 2.563
 MIN_LOG_SIGMA = 0.02
 WAIT_ABOVE = 0.5
 BUY_BELOW = 0.25
+MIN_BACKTESTED = 30
 
 
 @dataclass(frozen=True)
@@ -47,12 +49,11 @@ class BookingCurve:
 
 @dataclass(frozen=True)
 class DropSignal:
-    """The estimated chance of a drop, beside how often the same verdict came true in backtest."""
+    """Advice from the share of similar fares that fell after the model judged them in backtest."""
 
-    probability: float
     verdict: str
-    measured_rate: float | None = None
-    backtested: int = 0
+    drop_rate: float
+    backtested: int
 
 
 @dataclass(frozen=True)
@@ -94,17 +95,20 @@ def booking_curve(app: App, model: TimingModel, fare: Fare, level: float) -> Boo
     return BookingCurve(points, _best_window(points))
 
 
-def drop_probability(
+def drop_signal(
     app: App, model: TimingModel, fare: Fare, level: float, hit_rates: Mapping[str, VerdictRate]
-) -> DropSignal:
-    """Chance that this fare is at least 10 percent cheaper within two weeks."""
+) -> DropSignal | None:
+    """Whether to wait for a price 10 percent lower within two weeks.
+
+    The chance the model gives is too sure of itself, so it only picks the group of backtested
+    fares to compare with. A group that is too small gives no signal.
+    """
     offer = Offer(fare.trip, fare.stops, fare.price, today(), level)
-    (probability,) = drop_chances(app, model, [offer])
-    verdict = verdict_of(probability)
-    measured = hit_rates.get(verdict)
-    if measured is None:
-        return DropSignal(probability, verdict)
-    return DropSignal(probability, verdict, measured.rate, measured.signals)
+    (chance,) = drop_chances(app, model, [offer])
+    measured = hit_rates.get(verdict_of(chance))
+    if measured is None or measured.signals < MIN_BACKTESTED:
+        return None
+    return DropSignal(verdict_of(measured.rate), measured.rate, measured.signals)
 
 
 def drop_chances(app: App, model: TimingModel, offers: list[Offer]) -> list[float]:
@@ -148,6 +152,11 @@ def _quantiles(model: TimingModel, rows: list[list[float]]) -> list[np.ndarray]:
 
 
 def _best_window(points: list[CurvePoint]) -> BestWindow:
-    ceiling = min(point.typical for point in points) * (1 + NEAR_BEST_SHARE)
-    good_leads = [point.lead_days for point in points if point.typical <= ceiling]
-    return BestWindow(from_lead_days=max(good_leads), to_lead_days=min(good_leads))
+    """The unbroken run of near-lowest prices around the lowest one."""
+    cheapest = min(range(len(points)), key=lambda position: points[position].typical)
+    ceiling = points[cheapest].typical * (1 + NEAR_BEST_SHARE)
+    before = takewhile(lambda point: point.typical <= ceiling, reversed(points[: cheapest + 1]))
+    after = takewhile(lambda point: point.typical <= ceiling, points[cheapest:])
+    *_, first = before
+    *_, last = after
+    return BestWindow(from_lead_days=first.lead_days, to_lead_days=last.lead_days)

@@ -397,7 +397,7 @@ class TripHistory(BaseModel):
 class Timing(BaseModel):
     fare: StoredFare
     curve: BookingCurve
-    signal: DropSignal
+    signal: DropSignal | None
 
 
 class RouteTiming(BaseModel):
