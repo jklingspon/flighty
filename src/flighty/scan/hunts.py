@@ -23,15 +23,24 @@ from flighty.trip import ONE_WAY, ROUND_TRIP
 
 HUNT_TAG = "hunt:"
 HUNT_PRIORITY = 3.0
-GRID_STEP_DAYS = 7
-LONGEST_STAY_NIGHTS = 60
+GRID_STEP_DAYS = 5
+STAYS_NIGHTS = (4, 7, 10, 14, 21)
 CHEAPEST_REFINED = 3
 DAY_SHIFTS = (-3, -2, -1, 1, 2, 3)
 NIGHT_SHIFTS = (-2, -1, 1, 2)
-RECHECK_AFTER_S = SECONDS_PER_DAY
+RECHECKED_DAILY = 40
+CHEAP_RECHECK_AFTER_S = SECONDS_PER_DAY
+DEAR_RECHECK_AFTER_S = 7 * SECONDS_PER_DAY
 NO_RETURN = None
+ANY_STAY = 365
 STORE_CELL = upsert_into(
     HuntCell.TABLE, HuntCell.column_names(), key=("rule_id", "depart_date", "return_date")
+)
+DUE_AGAIN = (
+    "SELECT depart_date, return_date FROM (SELECT *, ROW_NUMBER() OVER "
+    "(ORDER BY price IS NULL, price) AS price_rank FROM hunt_cell WHERE rule_id = :rule_id) "
+    "WHERE searched_at < CASE WHEN price_rank <= :cheap THEN :cheap_since ELSE :dear_since END "
+    "ORDER BY searched_at"
 )
 Cell = tuple[str, str]
 
@@ -80,14 +89,22 @@ def forget_stale(db: Database) -> None:
 
 def coarse_cells(rule: WatchRule, settings: Settings) -> list[Cell]:
     first, last = _window(rule, settings)
-    days = range(0, max((last - first).days, 0) + 1, GRID_STEP_DAYS)
-    departures = [first + timedelta(days=offset) for offset in days]
-    return [date_pair(depart, nights) for depart in departures for nights in _stays(rule)]
+    days = [first + timedelta(days=offset) for offset in range((last - first).days + 1)]
+    pairs = [
+        date_pair(depart, nights) for depart in _grid_days(rule, days) for nights in _stays(rule)
+    ]
+    return [cell for cell in pairs if rule.allows_dates(*cell)]
+
+
+def _grid_days(rule: WatchRule, days: list[date]) -> list[date]:
+    """Fixed days of the calendar, so the grid stays where it is from one day to the next."""
+    if rule.limits.weekdays:
+        return days
+    return [day for day in days if day.toordinal() % GRID_STEP_DAYS == 0] or days[:1]
 
 
 def _next_cells(db: Database, rule: WatchRule, settings: Settings) -> list[Cell]:
     searched = _searched(db, rule.id)
-    fresh_after = now() - RECHECK_AFTER_S
     unsearched = [cell for cell in coarse_cells(rule, settings) if cell not in searched]
     if unsearched:
         random.shuffle(unsearched)
@@ -95,10 +112,7 @@ def _next_cells(db: Database, rule: WatchRule, settings: Settings) -> list[Cell]
     finer = [cell for cell in _near_cheapest(db, rule, settings) if cell not in searched]
     if finer:
         return finer
-    return sorted(
-        (cell for cell, searched_at in searched.items() if searched_at < fresh_after),
-        key=searched.get,
-    )
+    return [cell for cell in _due_again(db, rule.id) if rule.allows_dates(*cell)]
 
 
 def _near_cheapest(db: Database, rule: WatchRule, settings: Settings) -> list[Cell]:
@@ -128,10 +142,8 @@ def _allowed(rule: WatchRule, cell: Cell, first: date, last: date) -> bool:
     depart_date, return_date = cell
     if not first <= date.fromisoformat(depart_date) <= last:
         return False
-    if not return_date:
-        return True
-    nights = nights_between(depart_date, return_date)
-    return max(rule.min_nights, 1) <= nights <= rule.max_nights
+    is_same_day = depart_date == return_date
+    return not is_same_day and rule.allows_dates(depart_date, return_date)
 
 
 def _window(rule: WatchRule, settings: Settings) -> tuple[date, date]:
@@ -143,13 +155,27 @@ def _window(rule: WatchRule, settings: Settings) -> tuple[date, date]:
 
 
 def _stays(rule: WatchRule) -> list[int | None]:
-    """A short, a middle and a long stay inside the rule's bounds, plus one way when allowed."""
-    shortest = max(rule.min_nights, 1)
-    longest = max(min(rule.max_nights, LONGEST_STAY_NIGHTS), shortest)
-    round_trips = sorted({shortest, (shortest + longest) // 2, longest})
+    """The usual stays and the rule's own bounds that it allows, plus one way when allowed."""
+    bounds = {nights for nights in (rule.min_nights, rule.max_nights) if 0 < nights < ANY_STAY}
+    allowed = range(rule.min_nights, rule.max_nights + 1)
+    round_trips = sorted(nights for nights in {*STAYS_NIGHTS, *bounds} if nights in allowed)
     if rule.trip == ONE_WAY:
         return [NO_RETURN]
     return round_trips if rule.trip == ROUND_TRIP else [*round_trips, NO_RETURN]
+
+
+def _due_again(db: Database, rule_id: int) -> list[Cell]:
+    """The cheapest date pairs a day after their last search, and the others after a week."""
+    rows = db.query(
+        DUE_AGAIN,
+        {
+            "rule_id": rule_id,
+            "cheap": RECHECKED_DAILY,
+            "cheap_since": now() - CHEAP_RECHECK_AFTER_S,
+            "dear_since": now() - DEAR_RECHECK_AFTER_S,
+        },
+    )
+    return [(row["depart_date"], row["return_date"]) for row in rows]
 
 
 def _searched(db: Database, rule_id: int) -> dict[Cell, int]:
