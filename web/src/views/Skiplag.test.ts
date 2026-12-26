@@ -127,6 +127,17 @@ describe('Skiplag', () => {
     ]);
   });
 
+  it('lists round trips of the same day with different returns side by side', async () => {
+    fakeApi({
+      'GET skiplag': () => [],
+      'GET gateway-trips': () => [],
+      'GET throwaways': () => [throwaway(), throwaway({ return_date: '2026-03-21', price: 190 })],
+    });
+    render(Skiplag);
+    await screen.findByText('$190');
+    expect(bodyRows(pane('throwaway round trips'))).toHaveLength(2);
+  });
+
   it('prices a trip from another gateway with both tickets and the best fare from home', async () => {
     await renderFares();
     const gateways = pane('other gateways');

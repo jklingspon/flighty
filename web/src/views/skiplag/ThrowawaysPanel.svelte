@@ -20,6 +20,10 @@
   ];
   const NUMERIC_COLUMNS = ['round trip', 'one way'];
 
+  function tripKey(fare: Throwaway): string {
+    return [fare.origin, fare.destination, fare.depart_date, fare.return_date].join('|');
+  }
+
   const throwaways = createQuery<Throwaway[]>([], () => get('throwaways'));
 </script>
 
@@ -31,7 +35,7 @@
   <table>
     <thead><HeaderRow labels={COLUMNS} numeric={NUMERIC_COLUMNS} /></thead>
     <tbody>
-      {#each throwaways.value as fare (fare.origin + fare.destination + fare.depart_date)}
+      {#each throwaways.value as fare (tripKey(fare))}
         <tr>
           <td>{routeLabel(fare.origin, fare.destination)}</td>
           <td>{fare.city} <span class="dim">{fare.country}</span></td>

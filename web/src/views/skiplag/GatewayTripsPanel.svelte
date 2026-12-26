@@ -3,7 +3,7 @@
   import HeaderRow from '../../components/HeaderRow.svelte';
   import Panel from '../../components/Panel.svelte';
   import { get } from '../../lib/api';
-  import { dateRange, routeLabel, tripLabel, usd } from '../../lib/format';
+  import { dateRange, routeLabel, usd } from '../../lib/format';
   import { createQuery } from '../../lib/refresh.svelte';
   import type { GatewayTrip } from '../../lib/types';
 
@@ -11,22 +11,21 @@
     'long flight',
     'city',
     'dates',
-    'trip',
+    'nights',
     'airline',
     'flight to the gateway',
     'best from home',
     'saving',
     'total',
-    'book',
   ];
-  const NUMERIC_COLUMNS = ['saving', 'total'];
+  const NUMERIC_COLUMNS = ['nights', 'saving', 'total'];
 
   const trips = createQuery<GatewayTrip[]>([], () => get('gateway-trips'));
 </script>
 
 <Panel
   title="other gateways"
-  note="two separate tickets, with a night at the gateway each way that is not in the total"
+  note="two tickets, leaving a day early and coming home a day late, hotels not in the total"
   error={trips.error}
 >
   <table>
@@ -34,15 +33,22 @@
     <tbody>
       {#each trips.value as trip (trip.destination)}
         <tr>
-          <td>{routeLabel(trip.gateway, trip.destination)} {usd(trip.price)}</td>
+          <td>
+            <ExternalLink href={trip.link}>
+              {routeLabel(trip.gateway, trip.destination)}
+              {usd(trip.price)}
+            </ExternalLink>
+          </td>
           <td>{trip.city} <span class="dim">{trip.country}</span></td>
           <td>{dateRange(trip)}</td>
-          <td>{tripLabel(trip.nights)}</td>
+          <td class="num">{trip.nights}</td>
           <td>{trip.airline}</td>
           <td>
-            {routeLabel(trip.leg.origin, trip.gateway)}
-            {usd(trip.leg.price)}
-            <span class="dim">{dateRange(trip.leg)}, {trip.leg.airline}</span>
+            <ExternalLink href={trip.leg.link}>
+              {routeLabel(trip.leg.origin, trip.gateway)}
+              {usd(trip.leg.price)}
+            </ExternalLink>
+            <span class="dim">{trip.leg.airline}</span>
           </td>
           <td>
             {trip.from_home.origin}
@@ -51,14 +57,10 @@
           </td>
           <td class="num">{usd(trip.saving)}</td>
           <td class="num accent">{usd(trip.total)}</td>
-          <td>
-            <ExternalLink href={trip.link}>long flight</ExternalLink>
-            <ExternalLink href={trip.leg.link}>to the gateway</ExternalLink>
-          </td>
         </tr>
       {:else}
         <tr>
-          <td colspan="10" class="dim">
+          <td colspan="9" class="dim">
             No other gateway beats your home airports by $75 and 15% right now.
           </td>
         </tr>
