@@ -10,7 +10,7 @@ from flighty.clock import now, start_of_local_day
 from flighty.db.rows import ArmRecord, FittedPrior, LoggedProbe, ModelRun
 
 RECENT_PROBES = 60
-TOP_ARMS = 25
+TOP_ARMS = 12
 JOB_TAGS_SHOWN = 20
 MODEL_RUNS_SHOWN = 5
 OVERVIEW_COUNTS = (

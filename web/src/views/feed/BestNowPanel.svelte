@@ -47,7 +47,7 @@
     <span class="dim">{weekday(flight.date)}</span>
     {shortDate(flight.date)}
     {clockLabel(flight.t_depart)}
-    <span class="dim">{flight.flight_numbers}</span>
+    <span class="dim numbers">{flight.flight_numbers}</span>
   </div>
 {/snippet}
 
@@ -73,7 +73,7 @@
       <tbody class="group">
         {#each best.trips as trip, position (trip.kind)}
           <tr>
-            <td>{position === 0 ? best.group : ''}</td>
+            <td class="name">{position === 0 ? best.group : ''}</td>
             <td>
               {trip.back ? trip.kind : 'one way so far'}
               {#if trip.nights}<div class="second">{nightsLabel(trip.nights)}</div>{/if}
@@ -111,5 +111,17 @@
     max-width: 26ch;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  @media (max-width: 1000px) {
+    .name {
+      max-width: 13ch;
+      white-space: normal;
+    }
+    .airlines {
+      max-width: 14ch;
+    }
+    .numbers {
+      display: none;
+    }
   }
 </style>

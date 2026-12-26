@@ -27,4 +27,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  @media (max-width: 1000px) {
+    .flight {
+      min-width: 18ch;
+    }
+  }
 </style>

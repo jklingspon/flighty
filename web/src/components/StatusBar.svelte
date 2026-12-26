@@ -78,4 +78,9 @@
   .hint {
     margin-left: auto;
   }
+  @media (max-width: 1400px) {
+    .hint {
+      display: none;
+    }
+  }
 </style>
