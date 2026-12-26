@@ -23,6 +23,7 @@ ESCAPED_POST = """<a class="x" href="https://www.secretflying.com/posts/osaka">
 ERROR FARE   San Diego to Tokyo &amp; Osaka for only $115</a>"""
 PAGE = """<a href="https://www.secretflying.com/posts/error-fare-tokyo">ERROR FARE San Diego</a>
 <a href="https://www.secretflying.com/posts/error-fare-tokyo">ERROR FARE San Diego to Tokyo</a>
+<a href="https://www.secretflying.com/posts/error-fare-tokyo">   roundtrip   </a>
 <a href="https://www.secretflying.com/posts/short">Read more</a>
 <a href="https://www.secretflying.com/about/">About this site and its authors</a>"""
 BLUESKY = """{"feed": [{"post": {"uri": "at://did:plc:x/app.bsky.feed.post/3abc",
@@ -116,20 +117,21 @@ def test_an_unchanged_feed_yields_no_items(app, web):
     assert sources.read_rss(Fetcher(app.db), FEED_URL) == []
 
 
-def test_a_failing_server_raises_and_the_visit_is_not_remembered(app, web):
-    web.pages[FEED_URL] = Page(status_code=503)
+@pytest.mark.parametrize("status_code", [403, 503])
+def test_a_failing_server_raises_and_is_left_alone_for_a_while(app, web, status_code):
+    web.pages[FEED_URL] = Page(status_code=status_code)
     fetcher = Fetcher(app.db)
-    with pytest.raises(HTTPError):
-        fetcher.changed_text(FEED_URL)
-    assert not fetcher.has_visited(FEED_URL)
+    refused_visit(fetcher, FEED_URL)
+    assert fetcher.last_visit_at(FEED_URL) == 0
+    assert fetcher.changed_text(FEED_URL) is None
 
 
 def test_a_source_counts_as_visited_once_it_has_answered(app, web):
     web.pages[FEED_URL] = Page(FEED)
     fetcher = Fetcher(app.db)
-    assert not fetcher.has_visited(FEED_URL)
+    assert fetcher.last_visit_at(FEED_URL) == 0
     fetcher.changed_text(FEED_URL)
-    assert fetcher.has_visited(FEED_URL)
+    assert fetcher.last_visit_at(FEED_URL) == pytest.approx(now(), abs=2)
 
 
 def test_a_source_that_refuses_is_left_alone_for_a_while(app, web):
@@ -202,16 +204,16 @@ def test_posts_on_a_page_seen_for_the_first_time_are_dated_as_backlog(app, web):
     assert BACKLOG_AGE_S <= age_s(post) < BACKLOG_AGE_S + MAX_CLOCK_DRIFT_S
 
 
-def test_posts_appearing_on_a_known_page_are_dated_now(app, web):
+def test_posts_appearing_on_a_known_page_are_as_old_as_the_visit_before(app, web):
     web.pages[PAGE_URL] = Page(PAGE)
     fetcher = Fetcher(app.db)
     sources.read_page(fetcher, PAGE_URL)
-    make_due(app, PAGE_URL)
+    app.db.execute("UPDATE feed_state SET next_visit_at = 0, checked_at = checked_at - 7200")
     (post,) = sources.read_page(fetcher, PAGE_URL)
-    assert 0 <= age_s(post) < MAX_CLOCK_DRIFT_S
+    assert age_s(post) == pytest.approx(7200, abs=MAX_CLOCK_DRIFT_S)
 
 
-def test_a_page_lists_each_post_once_under_its_cleaned_last_title(app, web):
+def test_a_page_lists_each_post_once_under_its_longest_title(app, web):
     web.pages[PAGE_URL] = Page(PAGE)
     (post,) = sources.read_page(Fetcher(app.db), PAGE_URL)
     assert post.source == "secretflying.com"

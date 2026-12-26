@@ -303,7 +303,7 @@ date of the travel horizon. An Explore or Skiplagged request covers one random d
 
 The next slot of a sweep is the one with the largest product of age since its last answered request
 and the weight of your destination groups there. A refused slot is passed over for 5 minutes, and
-for up to 80 minutes when it goes on being refused. A continent counts four times its weight in the
+for up to 80 minutes after 10 refusals in a row. A continent counts four times its weight in the
 Kiwi sweep, because a mistake fare is among the cheapest fares of its continent. Two of every three
 scanning requests to Explore and to Skiplagged go to the sentinel. An Explore cycle takes 20 minutes
 to an hour when Explore answers. A Skiplagged cycle of 108 slots takes about an hour at one request
@@ -332,16 +332,25 @@ live price is the one to trust.
 
 People find most mistake fares before any scan does. flighty reads deal feeds (`tips.feeds`), the
 Secret Flying pages (`tips.pages`), Bluesky accounts (`tips.bluesky`) and general travel blogs
-(`tips.news_feeds`) every 2 minutes. General blogs are kept only when a post says mistake fare or
-error fare. A source that has not changed answers with an empty reply. The Secret Flying pages are
-read once an hour. A source that answers with HTTP 429 is left alone for 15 minutes, or for as
-long as it asks, and the pause doubles up to 6 hours while the refusals continue.
+(`tips.news_feeds`) every 2 minutes. General blogs are kept only when a post says mistake fare,
+error fare or pricing error. A source that has not changed answers with an empty reply. The Secret
+Flying pages are read once an hour. A source that answers with an HTTP error is left alone for 15
+minutes, or for as long as it asks, and the pause doubles up to 6 hours while the errors continue.
 
-Each new item is matched against your origins and against the cities and countries of your
-destination groups. A filing error usually affects an airline's whole market, so a post about
-another departure city still matters. For a fresh item that names a wanted destination, flighty
-queues 8 round-trip searches from your origins to that destination over the next 9 months at top
-priority.
+Each title is split into a departure and an arrival. "ERROR FARE: Paris, France to Los Angeles, USA
+for only €198" is a fare from Paris, so it raises no alert for an owner in Los Angeles. Cities are
+recognised with or without accents, by airport code (LAX-NRT) and by city code (TYO). A named city
+counts before its country. A price is stored when it is in the currency of the `currency` setting. A
+second post of the same route at the same price within 3 days raises no second alert.
+
+An alert is sent for a deal from one of your origins, and for a mistake fare from anywhere to one of
+your destinations. A filing error usually affects an airline's whole market, so a mistake fare from
+another city still matters.
+
+flighty also prices the destination from your own origins with 8 round-trip searches over the next 9
+months, each on a different weekday from the one before. They run at top priority when the post
+raised an alert, and after the routes of a sale when it did not. A deal from home is priced wherever
+it goes. A deal from elsewhere is priced only when it goes to one of your destination groups.
 
 The System view holds the recall table. It lists the published deals of the last 30 days that
 named one of your origins and one of your destinations, with one of three outcomes.
@@ -442,6 +451,7 @@ search still waiting after 3 days is dropped too.
 | 5 | Dates and airports next to a new deal |
 | 4.5 | One-way home for the best-now table |
 | 4 | Other routes of a sale |
+| 3.8 | Published deal from another city |
 | 3.5 | Hidden-city return and comparison |
 | 3.2 | Split tickets |
 | 3 | Hunt |

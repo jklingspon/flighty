@@ -149,13 +149,8 @@ class Maintenance:
             if tip.worth_an_alert:
                 app.alerter.announce_tip(tip)
             if tip.destinations:
-                jobs.enqueue_tip_check(
-                    app.db,
-                    tip.id,
-                    self._origins(),
-                    tip.destinations,
-                    app.settings.get("trip.max_stops"),
-                )
+                max_stops = app.settings.get("trip.max_stops")
+                jobs.enqueue_tip_check(app.db, tip, self._origins(), max_stops)
             app.events.publish("tip", {"title": tip.title})
 
     def refit_priors(self) -> None:

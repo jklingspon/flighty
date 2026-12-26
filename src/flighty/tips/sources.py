@@ -17,7 +17,7 @@ from flighty.db import Database
 
 TIMEOUT_S = 12
 NOT_MODIFIED = 304
-TOO_MANY_REQUESTS = 429
+FIRST_ERROR_STATUS = 400
 PAGE_INTERVAL_S = SECONDS_PER_HOUR
 FIRST_PAUSE_S = 15 * SECONDS_PER_MINUTE
 MAX_PAUSE_S = 6 * SECONDS_PER_HOUR
@@ -51,15 +51,16 @@ class Fetcher:
         if response.status_code == NOT_MODIFIED:
             self._schedule(url, interval_s)
             return None
-        if response.status_code == TOO_MANY_REQUESTS:
+        if response.status_code >= FIRST_ERROR_STATUS:
             self._pause(url, response.headers)
         response.raise_for_status()
         self._remember(url, response.headers)
         self._schedule(url, interval_s)
         return response.text
 
-    def has_visited(self, url: str) -> bool:
-        return bool(self._db.scalar("SELECT checked_at FROM feed_state WHERE url = ?", (url,)))
+    def last_visit_at(self, url: str) -> int:
+        checked_at = self._db.scalar("SELECT checked_at FROM feed_state WHERE url = ?", (url,))
+        return checked_at or NEVER
 
     def _is_due(self, url: str) -> bool:
         due_at = self._db.scalar("SELECT next_visit_at FROM feed_state WHERE url = ?", (url,))
@@ -109,9 +110,10 @@ def read_rss(fetcher: Fetcher, url: str) -> list[Item]:
 
 
 def read_page(fetcher: Fetcher, url: str) -> list[Item]:
-    first_seen_at = now() if fetcher.has_visited(url) else now() - BACKLOG_AGE_S
+    """A page shows no dates, so its new posts count as old as the visit before this one."""
+    posted_after = fetcher.last_visit_at(url) or now() - BACKLOG_AGE_S
     text = fetcher.changed_text(url, PAGE_INTERVAL_S)
-    return parse_page(text, site_of(url), first_seen_at) if text else []
+    return parse_page(text, site_of(url), posted_after) if text else []
 
 
 def read_bluesky(fetcher: Fetcher, handle: str) -> list[Item]:
@@ -124,10 +126,12 @@ def parse_rss(xml_text: str, source: str) -> list[Item]:
     return [_rss_item(node, source) for node in root.iter("item") if node.findtext("link")]
 
 
-def parse_page(page: str, source: str, seen_at: int) -> list[Item]:
-    """Deal pages list posts as titled links and carry no dates, so first sight is the date."""
-    found = {link: _clean(title) for link, title in POST_LINK.findall(page)}
-    return [Item(source, title, link, seen_at) for link, title in found.items()]
+def parse_page(page: str, source: str, published_at: int) -> list[Item]:
+    """A page links each post several times, and the longest link text is its title."""
+    titles: dict[str, str] = {}
+    for link, text in POST_LINK.findall(page):
+        titles[link] = max(titles.get(link, ""), _clean(text), key=len)
+    return [Item(source, title, link, published_at) for link, title in titles.items()]
 
 
 def parse_bluesky(json_text: str, handle: str) -> list[Item]:

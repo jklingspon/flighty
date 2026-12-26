@@ -2,7 +2,6 @@
 
 import json
 import logging
-import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from xml.etree import ElementTree
@@ -10,17 +9,24 @@ from xml.etree import ElementTree
 from curl_cffi import requests
 
 from flighty.app import App
-from flighty.clock import SECONDS_PER_HOUR, now
+from flighty.clock import SECONDS_PER_DAY, SECONDS_PER_HOUR, now
 from flighty.db import insert_into, named, placeholders
 from flighty.tips import sources
-from flighty.tips.interests import Interests, is_gone, is_mistake, load_interests
+from flighty.tips.interests import Interests, load_interests
 from flighty.tips.sources import Fetcher, Item
+from flighty.tips.titles import is_gone, is_mistake, price_in
 
 logger = logging.getLogger(__name__)
-PRICE_PATTERN = re.compile(r"[$€£]\s?(\d[\d,]*)")
 FRESH_FOR_S = 12 * SECONDS_PER_HOUR
+SAME_DEAL_WITHIN_S = 3 * SECONDS_PER_DAY
+SHORTEST_TITLE_CHARS = 12
 SOURCE_FAILURES = (requests.RequestsError, ElementTree.ParseError, json.JSONDecodeError, KeyError)
 Reader = Callable[[Fetcher, str], list[Item]]
+EARLIER_POST_OF_THE_DEAL = (
+    "SELECT 1 FROM tip WHERE id < :id AND first_seen >= :since AND matched = :matched "
+    "AND destinations = :destinations AND destinations != '' AND price = :price "
+    "AND mistake >= :mistake LIMIT 1"
+)
 STORE_TIP = insert_into(
     "tip",
     (
@@ -66,21 +72,23 @@ def pull_tips(app: App) -> list[Tip]:
     if not app.settings.get("tips.enabled"):
         return []
     interests = load_interests(app)
-    read = [(as_tip(item, interests), mistakes_only) for item, mistakes_only in _items(app)]
+    items = [found for found in _items(app) if len(found[0].title) >= SHORTEST_TITLE_CHARS]
+    read = [(as_tip(item, interests, app.currency), only) for item, only in items]
     wanted = [tip for tip, mistakes_only in read if tip.mistake or not mistakes_only]
-    return [tip for tip in _store_unseen(app, wanted) if _concerns_the_user_now(tip)]
+    unseen = _store_unseen(app, wanted)
+    return [tip for tip in unseen if _concerns_the_user_now(tip) and not _is_repeated(app, tip)]
 
 
-def as_tip(item: Item, interests: Interests) -> Tip:
-    price = PRICE_PATTERN.search(item.title)
+def as_tip(item: Item, interests: Interests, currency: str) -> Tip:
+    subject = interests.subject_of(item.title)
     return Tip(
         source=item.source,
         title=item.title,
         link=item.link,
         published_at=item.published_at,
-        price=float(price.group(1).replace(",", "")) if price else None,
-        matched=interests.origin_in(item.title),
-        destinations=interests.destinations_in(item.title),
+        price=price_in(item.title, currency),
+        matched=subject.origin,
+        destinations=subject.destinations,
         mistake=is_mistake(item.title),
     )
 
@@ -88,6 +96,19 @@ def as_tip(item: Item, interests: Interests) -> Tip:
 def _concerns_the_user_now(tip: Tip) -> bool:
     is_recent = now() - tip.published_at <= FRESH_FOR_S and not is_gone(tip.title)
     return is_recent and (tip.worth_an_alert or bool(tip.destinations))
+
+
+def _is_repeated(app: App, tip: Tip) -> bool:
+    """True when another source published the same route at the same price lately."""
+    deal = {
+        "id": tip.id,
+        "since": now() - SAME_DEAL_WITHIN_S,
+        "matched": tip.matched,
+        "destinations": ",".join(tip.destinations),
+        "price": tip.price,
+        "mistake": int(tip.mistake),
+    }
+    return app.db.scalar(EARLIER_POST_OF_THE_DEAL, deal) is not None
 
 
 def _items(app: App) -> list[tuple[Item, bool]]:

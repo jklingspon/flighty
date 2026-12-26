@@ -1,70 +1,72 @@
-"""The origins and destinations the user cares about, as words to look for in a deal title."""
+"""What a deal title means to the user: which of their origins and which destinations."""
 
 import re
 from dataclasses import dataclass
 
-from flighty.analysis.traffic import busiest_first
+from flighty.analysis.traffic import busiest_for_one_search
 from flighty.app import App
+from flighty.db import Database
 from flighty.geo import IATA_CODE_LENGTH
 from flighty.geo.groups import enabled_airports
-from flighty.providers.google import MAX_AIRPORTS_PER_SIDE
+from flighty.tips.places import Places, folded
+from flighty.tips.titles import Route, find_route, is_about_flights, is_mistake
 
-MISTAKE_PATTERN = re.compile(
-    r"\b(?:mistake|error|glitch)\s*(?:fare|price)|mispric|fat.finger", re.IGNORECASE
-)
-GONE_PATTERN = re.compile(r"\b(?:deal gone|expired|no longer available)\b", re.IGNORECASE)
-EN_DASH, EM_DASH = "\N{EN DASH}", "\N{EM DASH}"
-ROUTE_SEPARATORS = (" to ", f" {EN_DASH} ", f" {EM_DASH} ", " - ")
-BOTH_WAYS_PATTERN = re.compile(r"\bvice versa\b", re.IGNORECASE)
+
+@dataclass(frozen=True)
+class Subject:
+    """An empty origin means the deal leaves from somewhere else."""
+
+    origin: str = ""
+    destinations: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Interests:
+    db: Database
+    places: Places
     origin_keywords: list[str]
-    destination_airports: dict[str, tuple[str, ...]]
+    wanted: frozenset[str]
 
-    def origin_in(self, title: str) -> str:
-        return match_origin(title, self.origin_keywords)
+    def subject_of(self, title: str) -> Subject:
+        route = find_route(title, self._names_place)
+        if route is None:
+            return self._subject_without_route(title)
+        origin = match_origin(route.departure, self.origin_keywords)
+        if origin or not route.both_ways:
+            return Subject(origin, self._airports_in(route.arrival, from_home=bool(origin)))
+        return self._subject_of_the_way_back(route)
 
-    def destinations_in(self, title: str) -> tuple[str, ...]:
-        """Airports of interest that the title names as the far end, by city or country."""
-        found: list[str] = []
-        for place in self._place_pattern.findall(self._far_end(title)):
-            found += [code for code in self.destination_airports[place] if code not in found]
-        return tuple(found[:MAX_AIRPORTS_PER_SIDE])
+    def _subject_of_the_way_back(self, route: Route) -> Subject:
+        origin = match_origin(route.arrival, self.origin_keywords)
+        far_end = route.departure if origin else route.arrival
+        return Subject(origin, self._airports_in(far_end, from_home=bool(origin)))
 
-    def _far_end(self, title: str) -> str:
-        """The arrival side, or the departure side of a two-way fare that arrives at an origin."""
-        departure, arrival = split_route(title)
-        arrives_home = BOTH_WAYS_PATTERN.search(title) and self.origin_in(arrival)
-        return departure if arrives_home else arrival
+    def _subject_without_route(self, title: str) -> Subject:
+        if not is_about_flights(title):
+            return Subject()
+        origin = match_origin(title, self.origin_keywords)
+        named = self._airports_in(title, from_home=False) if origin or is_mistake(title) else ()
+        return Subject(origin, named)
 
-    @property
-    def _place_pattern(self) -> re.Pattern:
-        longest_first = sorted(self.destination_airports, key=len, reverse=True)
-        names = "|".join(re.escape(place) for place in longest_first)
-        return re.compile(rf"\b(?:{names})\b") if names else re.compile(r"(?!)")
+    def _names_place(self, text: str) -> bool:
+        is_home = bool(match_origin(text, self.origin_keywords))
+        return is_home or bool(self.places.airports_in(text))
 
-
-def split_route(title: str) -> tuple[str, str]:
-    """The text before and after the route separator. Without one, all of it is the arrival."""
-    for separator in ROUTE_SEPARATORS:
-        departure, found, arrival = title.partition(separator)
-        if found:
-            return departure, arrival
-    return "", title
+    def _airports_in(self, text: str, from_home: bool) -> tuple[str, ...]:
+        """From home any place counts. From elsewhere only the wanted ones do."""
+        named = self.places.airports_in(text)
+        wanted = [code for code in named if code in self.wanted]
+        airports = wanted or (named if from_home else [])
+        return busiest_for_one_search(self.db, airports, "destination")
 
 
 def load_interests(app: App) -> Interests:
-    return Interests(origin_keywords(app), _destination_airports(app))
-
-
-def is_mistake(text: str) -> bool:
-    return bool(MISTAKE_PATTERN.search(text))
-
-
-def is_gone(text: str) -> bool:
-    return bool(GONE_PATTERN.search(text))
+    return Interests(
+        db=app.db,
+        places=Places(app.index),
+        origin_keywords=origin_keywords(app),
+        wanted=frozenset(enabled_airports(app.db, app.index, "destination")),
+    )
 
 
 def origin_keywords(app: App) -> list[str]:
@@ -74,24 +76,14 @@ def origin_keywords(app: App) -> list[str]:
     return sorted({word for word in keywords if word}, key=len, reverse=True)
 
 
-def match_origin(title: str, keywords: list[str]) -> str:
-    for keyword in keywords:
-        if re.search(rf"\b{re.escape(keyword)}\b", title, flags=_case_flags(keyword)):
-            return keyword
-    return ""
+def match_origin(text: str, keywords: list[str]) -> str:
+    return next((keyword for keyword in keywords if _names_origin(text, keyword)), "")
 
 
-def _case_flags(keyword: str) -> int:
+def _names_origin(text: str, keyword: str) -> bool:
     is_airport_code = len(keyword) == IATA_CODE_LENGTH and keyword.isupper()
-    return 0 if is_airport_code else re.IGNORECASE
-
-
-def _destination_airports(app: App) -> dict[str, tuple[str, ...]]:
-    """A country name maps to its busiest airports first, which are its main gateways."""
-    wanted = set(enabled_airports(app.db, app.index, "destination"))
-    by_place: dict[str, list[str]] = {}
-    for code in busiest_first(app.db, wanted, "destination"):
-        airport = app.index.get(code)
-        for place in (airport.city, airport.country):
-            by_place.setdefault(place, []).append(code)
-    return {place: tuple(codes) for place, codes in by_place.items() if place}
+    if is_airport_code:
+        return bool(re.search(rf"\b{keyword}\b(?!\s[A-Z]{{4,}})", text))
+    is_province_or_state = "(?<!, )"
+    pattern = rf"{is_province_or_state}\b{re.escape(folded(keyword))}\b"
+    return bool(re.search(pattern, folded(text)))

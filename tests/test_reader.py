@@ -6,9 +6,7 @@ from curl_cffi.requests.exceptions import ConnectionError as SourceUnreachable
 from curl_cffi.requests.exceptions import HTTPError
 
 from flighty.tips import sources
-from flighty.tips.interests import Interests
-from flighty.tips.reader import Tip, as_tip, pull_tips
-from flighty.tips.sources import Item
+from flighty.tips.reader import Tip, pull_tips
 
 DEALS = "https://deals.invalid/feed/"
 MORE_DEALS = "https://more-deals.invalid/feed/"
@@ -130,6 +128,34 @@ def test_an_item_published_half_a_day_ago_is_stored_and_no_longer_returned(app, 
     assert stored_titles(app) == ["San Diego to Tokyo for $410"]
 
 
+def test_a_deal_that_a_second_source_repeats_is_returned_once(app, web):
+    app.settings.update({"tips.feeds": f"{DEALS}, {MORE_DEALS}"})
+    web.pages[DEALS] = feed(entry("San Diego to Tokyo for $410", "https://deals.invalid/tokyo"))
+    web.pages[MORE_DEALS] = feed(
+        entry("Fly SAN to Tokyo, only $410", "https://more-deals.invalid/tokyo"),
+        entry("San Diego to Tokyo, Japan for $410 roundtrip", "https://more-deals.invalid/same"),
+        entry("San Diego to Tokyo for $390", "https://more-deals.invalid/cheaper"),
+    )
+    returned = [tip.title for tip in pull_tips(app)]
+    assert "San Diego to Tokyo, Japan for $410 roundtrip" not in returned
+    assert "San Diego to Tokyo for $390" in returned
+    assert app.db.scalar("SELECT COUNT(*) FROM tip") == 4
+
+
+def test_a_mistake_fare_to_a_home_airport_from_abroad_is_kept_quiet(app, web):
+    app.settings.update({"tips.feeds": DEALS})
+    title = "ERROR FARE: Paris, France to San Diego, USA for only $198 roundtrip"
+    web.pages[DEALS] = feed(entry(title, "https://deals.invalid/inbound"))
+    assert pull_tips(app) == []
+
+
+def test_link_texts_that_name_no_deal_are_dropped(app, web):
+    app.settings.update({"tips.feeds": DEALS})
+    web.pages[DEALS] = feed(entry("roundtrip", "https://deals.invalid/tokyo"))
+    pull_tips(app)
+    assert stored_titles(app) == []
+
+
 def test_a_deal_reported_as_over_is_not_returned(app, web):
     app.settings.update({"tips.feeds": DEALS})
     web.pages[DEALS] = feed(entry("EXPIRED San Diego to Tokyo $410", "https://deals.invalid/t"))
@@ -177,12 +203,6 @@ def test_a_source_that_fails_is_skipped_and_the_others_are_still_read(app, web, 
     (tip,) = pull_tips(app)
     assert tip.title == "San Diego to Tokyo for $410"
     assert web.visited == [MORE_DEALS, DEALS, BLUESKY_ADDRESS]
-
-
-def test_a_title_without_a_price_has_none():
-    interests = Interests(["SAN"], {})
-    tip = as_tip(Item("deals.invalid", "SAN to Lima from 250 dollars", "link", 0), interests)
-    assert tip.price is None
 
 
 @pytest.mark.parametrize(

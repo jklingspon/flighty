@@ -5,7 +5,7 @@ import json
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from flighty.analysis.audit import AuditedFare
 from flighty.clock import SECONDS_PER_MINUTE, date_pair, days_from_today, now, today
@@ -15,6 +15,9 @@ from flighty.db.rows import Deal
 from flighty.providers import ECONOMY, Quote, SearchRequest
 from flighty.scan.trip_length import sample_nights, sweep_lengths
 from flighty.trip import Trip
+
+if TYPE_CHECKING:
+    from flighty.tips.reader import Tip
 
 SEARCH = "search"
 SKIPLAGGED = "skiplagged"
@@ -32,6 +35,7 @@ CHECK_PRIORITY = 9.0
 ONE_WAY_MATCH_PRIORITY = 1.5
 SALE_PRIORITY = 4.0
 TIP_PRIORITY = 10.0
+ELSEWHERE_TIP_PRIORITY = 3.8
 TIP_CHECK_WEEKS = (3, 6, 9, 13, 18, 24, 30, 38)
 TIP_CHECK_NIGHTS = (7, 10)
 COLLAPSE_CHECK_NIGHTS = (None, 7, 10)
@@ -217,21 +221,20 @@ def enqueue_fare_check(db: Database, trip: Trip, max_stops: int) -> int:
     return 1
 
 
-def enqueue_tip_check(
-    db: Database, tip_id: int, origins: list[str], destinations: tuple[str, ...], max_stops: int
-) -> None:
-    """Prices a published deal's destination from the user's own origins across the horizon."""
+def enqueue_tip_check(db: Database, tip: "Tip", origins: list[str], max_stops: int) -> None:
+    """Prices a published deal's destination across the horizon, on a different weekday each."""
     first_day = today()
     stays = itertools.cycle(TIP_CHECK_NIGHTS)
     date_pairs = [
-        date_pair(first_day + timedelta(weeks=weeks), nights)
-        for weeks, nights in zip(TIP_CHECK_WEEKS, stays, strict=False)
+        date_pair(first_day + timedelta(weeks=weeks, days=weekday_shift), nights)
+        for weekday_shift, (weeks, nights) in enumerate(zip(TIP_CHECK_WEEKS, stays, strict=False))
     ]
     requests = [
-        SearchRequest(tuple(origins), destinations, depart_date, return_date, max_stops)
+        SearchRequest(tuple(origins), tip.destinations, depart_date, return_date, max_stops)
         for depart_date, return_date in date_pairs
     ]
-    enqueue_searches(db, requests, TIP_PRIORITY, f"tip:{tip_id}")
+    priority = TIP_PRIORITY if tip.worth_an_alert else ELSEWHERE_TIP_PRIORITY
+    enqueue_searches(db, requests, priority, f"tip:{tip.id}")
 
 
 def enqueue_collapse_check(db: Database, hit_id: int, quote: Quote, max_stops: int) -> None:

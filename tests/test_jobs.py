@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import date, timedelta
 
 from flighty.analysis.audit import AuditedFare
@@ -8,6 +9,7 @@ from flighty.db.rows import Deal
 from flighty.providers import Quote, SearchRequest
 from flighty.scan import jobs
 from flighty.scan.ingest import ingest_quotes
+from flighty.tips.reader import Tip
 from flighty.trip import Trip
 
 DEPART = "2099-03-10"
@@ -15,6 +17,7 @@ TOKYO = SearchRequest(("SAN",), ("NRT",), DEPART)
 OSAKA = SearchRequest(("SAN",), ("KIX",), DEPART)
 PARIS = SearchRequest(("SAN",), ("CDG",), DEPART)
 SWEEP_DEPARTURES = 18
+LOCAL_TIP = Tip("feed", "title", "link", 0, None, "SAN", ("NRT", "KIX"), id=5)
 
 
 def open_deal(app, depart_date: str, return_date: str = "") -> Deal:
@@ -200,19 +203,27 @@ def test_a_fare_check_can_be_asked_for_again_after_the_last_one_ran(app):
 
 
 def test_a_published_deal_is_priced_from_all_origins_at_eight_points_of_the_horizon(app):
-    jobs.enqueue_tip_check(app.db, 5, ["SAN", "LAX"], ("NRT", "KIX"), max_stops=2)
+    jobs.enqueue_tip_check(app.db, LOCAL_TIP, ["SAN", "LAX"], max_stops=2)
     requests = queued_requests(app, "tip:5")
     departures = [date.fromisoformat(request.depart_date) for request in requests]
-    assert [(depart - today()).days // 7 for depart in departures] == [3, 6, 9, 13, 18, 24, 30, 38]
+    assert [(depart - today()).days // 7 for depart in departures] == [3, 6, 9, 13, 18, 24, 30, 39]
     assert [nights_of(request) for request in requests] == [7, 10, 7, 10, 7, 10, 7, 10]
+    assert {depart.weekday() for depart in departures} == set(range(7))
     assert all(request.origins == ("SAN", "LAX") for request in requests)
     assert all(request.destinations == ("NRT", "KIX") for request in requests)
 
 
 def test_a_tip_check_runs_before_a_sweep_queued_earlier(app):
     jobs.enqueue_route_sweep(app.db, app.settings, "SAN", "CDG")
-    jobs.enqueue_tip_check(app.db, 5, ["SAN"], ("NRT",), max_stops=2)
+    jobs.enqueue_tip_check(app.db, LOCAL_TIP, ["SAN"], max_stops=2)
     assert jobs.next_search_job(app.db).tag == "tip:5"
+
+
+def test_a_deal_from_another_city_is_priced_after_the_sweeps(app):
+    from_elsewhere = replace(LOCAL_TIP, matched="")
+    jobs.enqueue_tip_check(app.db, from_elsewhere, ["SAN"], max_stops=2)
+    jobs.enqueue_route_sweep(app.db, app.settings, "SAN", "CDG")
+    assert jobs.next_search_job(app.db).tag != "tip:5"
 
 
 def test_a_collapse_is_checked_one_way_and_as_two_round_trips_in_its_cabin(app):
