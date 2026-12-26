@@ -32,6 +32,16 @@ WORTHWHILE_TRIPS = (
     "AND round_trip_price - price - back_price >= MAX(?, round_trip_price * ?) "
     "ORDER BY saving DESC"
 )
+CANDIDATES = (
+    f"SELECT {Skiplag.columns()} FROM (SELECT *, ROW_NUMBER() OVER "
+    "(PARTITION BY hidden_destination, depart_date ORDER BY price) AS price_rank FROM skiplag "
+    "WHERE depart_date >= ? AND direct_price - price >= ?) AS fare "
+    "WHERE price_rank = 1 AND NOT EXISTS (SELECT 1 FROM hidden_trip "
+    "JOIN skiplag AS priced ON priced.id = hidden_trip.skiplag_id "
+    "WHERE priced.hidden_destination = fare.hidden_destination "
+    "AND priced.depart_date = fare.depart_date AND hidden_trip.searched_at > ?) "
+    "ORDER BY direct_price - price DESC LIMIT ?"
+)
 STORE_WAY_BACK = (
     "UPDATE hidden_trip SET back_price = :price, back_origin = :origin, "
     "back_destination = :destination, back_carrier = :carrier, back_t_depart = :t_depart, "
@@ -128,12 +138,10 @@ def _store_round_trip(db: Database, trip: tuple[int, int], quote: Quote) -> None
 
 
 def _candidates(db: Database) -> list[Skiplag]:
+    """The cheapest fare per place and day, since one trip is sold under many ticketed ends."""
     return db.select(
         Skiplag,
-        f"SELECT {Skiplag.columns()} FROM skiplag "
-        "WHERE depart_date >= ? AND direct_price - price >= ? "
-        "AND id NOT IN (SELECT skiplag_id FROM hidden_trip WHERE searched_at > ?) "
-        "ORDER BY direct_price - price DESC LIMIT ?",
+        CANDIDATES,
         (
             today().isoformat(),
             MIN_ONE_WAY_SAVING_USD,

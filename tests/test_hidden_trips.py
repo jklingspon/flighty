@@ -6,12 +6,12 @@ T_DEPART = "2099-03-12T18:05"
 FLIGHT_NUMBERS = "AS482"
 
 
-def store_hidden_fare(app, price: float, direct_price: float) -> None:
+def store_hidden_fare(app, price: float, direct_price: float, ticketed: str = "PDX") -> None:
     app.db.execute(
         "INSERT INTO skiplag(origin, hidden_destination, ticketed_destination, depart_date, "
         "price, direct_price, carrier, via, first_seen, last_seen) "
-        "VALUES ('SAN', 'SEA', 'PDX', '2099-03-08', ?, ?, 'AS', '', 0, 0)",
-        (price, direct_price),
+        "VALUES ('SAN', 'SEA', ?, '2099-03-08', ?, ?, 'AS', '', 0, 0)",
+        (ticketed, price, direct_price),
     )
 
 
@@ -78,4 +78,13 @@ def test_small_one_way_savings_and_fresh_fares_are_not_priced(app):
     app.db.execute("UPDATE skiplag SET price = 60")
     hidden_trips.advance(app.db, HOME, max_stops=1)
     run_queued_searches(app, back_price=70.0, round_trip_price=260.0)
+    assert hidden_trips.advance(app.db, HOME, max_stops=1) == 0
+
+
+def test_a_trip_sold_under_several_ticketed_ends_is_priced_once_at_its_cheapest(app):
+    for ticketed, price in (("PDX", 70.0), ("NRT", 60.0), ("CDG", 65.0)):
+        store_hidden_fare(app, price, direct_price=140.0, ticketed=ticketed)
+    assert hidden_trips.advance(app.db, HOME, max_stops=1) == 4
+    run_queued_searches(app, back_price=70.0, round_trip_price=260.0)
+    assert {trip.price for trip in hidden_trips.worthwhile_trips(app.db)} == {60.0}
     assert hidden_trips.advance(app.db, HOME, max_stops=1) == 0
