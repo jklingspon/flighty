@@ -18,6 +18,7 @@ from flighty.learn.model import train_and_save
 from flighty.providers import HORIZON_SOURCE, ProviderError
 from flighty.providers.google import MAX_AIRPORTS_PER_SIDE
 from flighty.scan import (
+    best_checks,
     bookings,
     flight_log,
     hidden_trips,
@@ -76,7 +77,7 @@ class Maintenance:
             ("hidden", HIDDEN_TRIP_INTERVAL_S, self.price_hidden_trips),
             ("bookings", BOOKINGS_INTERVAL_S, self.check_bookings),
             ("positioning", POSITIONING_INTERVAL_S, self.price_gateway_trips),
-            ("ways back", WAY_BACK_INTERVAL_S, self.price_ways_back),
+            ("best now", WAY_BACK_INTERVAL_S, self.price_best_now),
             ("audit", SECONDS_PER_HOUR, self.queue_audit),
             ("recall", SECONDS_PER_HOUR, self.judge_recall),
             ("travelpayouts", TRAVELPAYOUTS_INTERVAL_S, self.pull_travelpayouts),
@@ -136,15 +137,15 @@ class Maintenance:
         positioning.forget_stale(self._app.db)
         positioning.advance(self._app)
 
-    def price_ways_back(self) -> None:
+    def price_best_now(self) -> None:
         app = self._app
         way_back.forget_stale(app.db)
         flight_log.forget_departed(app.db)
         bests = group_bests(app.db, app.index)
         one_ways = [best.one_way.trip for best in bests if best.one_way]
-        way_back.advance(
-            app.db, one_ways, tuple(self._origins()), app.settings.get("trip.max_stops")
-        )
+        max_stops = app.settings.get("trip.max_stops")
+        way_back.advance(app.db, one_ways, tuple(self._origins()), max_stops)
+        best_checks.advance(app.db, bests, max_stops)
 
     def advance_hunts(self) -> None:
         app = self._app

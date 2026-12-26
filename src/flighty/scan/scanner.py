@@ -22,6 +22,7 @@ from flighty.providers import (
 )
 from flighty.scan import (
     area_sweep,
+    best_checks,
     bookings,
     flight_log,
     hidden_trips,
@@ -56,7 +57,7 @@ from flighty.scan.probe import (
     skiplagged_anywhere_probe,
     skiplagged_search_probe,
 )
-from flighty.scan.verification import best_price, verify_next_deal
+from flighty.scan.verification import best_quote, verify_next_deal
 
 logger = logging.getLogger(__name__)
 IDLE_WAIT_S = 5.0
@@ -72,6 +73,7 @@ SEARCH_RECORDERS = (
     split.record,
     hidden_trips.record,
     way_back.record,
+    best_checks.record,
     positioning.record,
 )
 WORKED, IDLE, FAILED = "worked", "idle", "failed"
@@ -358,9 +360,9 @@ class Scanner:
         return is_other_ticket or _starts_abroad(job.tag)
 
     def _record_audit(self, audited: AuditedFare, findings: Findings) -> None:
-        live_price = best_price(findings, audited.trip.origin, audited.trip.destination)
-        if live_price is not None:
-            audit.record_check(self._app.db, audited, live_price)
+        found = best_quote(findings, audited.trip.origin, audited.trip.destination)
+        if found is not None:
+            audit.record_check(self._app.db, audited, found.price)
 
     def _run_skiplagged_job(self, job: jobs.SkiplaggedJob) -> None:
         app = self._app

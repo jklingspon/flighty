@@ -347,7 +347,7 @@ def test_the_best_one_way_of_a_destination_group_gets_fares_home_priced(app):
     app.db.execute(ADD_GROUP, ("Home", "origin", "SAN"))
     app.db.execute(ADD_GROUP, ("Japan", "destination", "Japan"))
     ingest_quotes(app, [live_quote(600.0), live_quote(450.0, "KIX")])
-    Maintenance(app).price_ways_back()
+    Maintenance(app).price_best_now()
     assert queued_tags(app) == ["back:KIX|2099-03-14", "back:KIX|2099-03-17"]
     assert jobs.next_search_job(app.db).request.destinations == ("SAN",)
 
@@ -356,7 +356,7 @@ def test_fares_home_and_flights_of_days_gone_by_are_forgotten(app):
     app.db.execute(
         "INSERT INTO way_back(away, back_date, searched_at) VALUES ('NRT', ?, 0)", (YESTERDAY,)
     )
-    Maintenance(app).price_ways_back()
+    Maintenance(app).price_best_now()
     assert app.db.scalar("SELECT COUNT(*) FROM way_back") == 0
 
 

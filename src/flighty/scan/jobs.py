@@ -130,6 +130,10 @@ def is_queued(db: Database, tag: str) -> bool:
     return bool(db.scalar("SELECT 1 FROM job WHERE tag = ? AND state = 'queued'", (tag,)))
 
 
+def was_queued_since(db: Database, tag: str, t_since: int) -> bool:
+    return bool(db.scalar("SELECT 1 FROM job WHERE tag = ? AND created_at >= ?", (tag, t_since)))
+
+
 def next_search_job(db: Database) -> SearchJob | None:
     queued = db.one(NEXT_QUEUED, (SEARCH, now()))
     if queued is None:
