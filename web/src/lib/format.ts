@@ -158,6 +158,11 @@ export function tripLabel(nights: number | null): string {
   return nights ? `round trip, ${nights}n` : 'one way';
 }
 
+export function nightsLabel(nights: number | null): string {
+  if (!nights) return 'one way';
+  return nights === 1 ? '1 night' : `${nights} nights`;
+}
+
 export function bagNote(bagFee: number): string {
   return bagFee ? `+${usd(bagFee)} carry-on` : '';
 }

@@ -5,6 +5,7 @@
   import { live } from '../lib/live.svelte';
   import { shareOf } from '../lib/math';
   import { refreshEvery } from '../lib/refresh.svelte';
+  import { hrefTo } from '../lib/router.svelte';
   import type { Overview } from '../lib/types';
   import FailureNote from './FailureNote.svelte';
   import Stat from './Stat.svelte';
@@ -54,6 +55,9 @@
     <span class={overview.scan_enabled ? 'ok' : 'notice'}>
       {overview.scan_enabled ? 'scanning' : 'paused'}
     </span>
+    {#if !overview.alerts_configured}
+      <a class="notice" href={hrefTo('setup')}>no alert channel set</a>
+    {/if}
   {/if}
   {#if !live.connected}<span class="bad">disconnected</span>{/if}
   <FailureNote message={loading.failure} />

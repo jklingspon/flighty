@@ -2,7 +2,7 @@
   import ExternalLink from '../../components/ExternalLink.svelte';
   import Panel from '../../components/Panel.svelte';
   import { get } from '../../lib/api';
-  import { dateRange, dayAndDate, departureSummary, routeLabel, usd } from '../../lib/format';
+  import { age, dateRange, dayAndDate, departureSummary, routeLabel, usd } from '../../lib/format';
   import { skiplaggedLink } from '../../lib/links';
   import { createQuery } from '../../lib/refresh.svelte';
   import type { HiddenCityBoard } from '../../lib/types';
@@ -39,7 +39,8 @@
       <span class="dim">
         {usd(trip.saving)} under the {usd(trip.round_trip_price)} round trip. Out {usd(trip.price)}
         on {trip.airline}, ticketed to {trip.ticketed_destination}. Back {usd(trip.back_price)}
-        {routeLabel(trip.back_origin, trip.back_destination)} on {returnFlight(trip)}.
+        {routeLabel(trip.back_origin, trip.back_destination)} on {returnFlight(trip)}. Seen
+        {age(trip.last_seen)} ago.
       </span>
     </FeedEntry>
   {/each}
@@ -52,7 +53,7 @@
       one way, {dayAndDate(fare.depart_date)}
       <span class="dim">
         {usd(fare.direct_price)} when ticketed there, {fare.airline}, ticketed to
-        {fare.ticketed_destination}
+        {fare.ticketed_destination}, seen {age(fare.last_seen)} ago
       </span>
     </FeedEntry>
   {/each}

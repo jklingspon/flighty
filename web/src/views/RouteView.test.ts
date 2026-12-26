@@ -20,9 +20,9 @@ const CHART_LEFT_EDGE = 46;
 const DAY = 86400;
 const LAX_SEA = { origin: 'LAX', destination: 'SEA' };
 const PROMPT = 'Enter two airport codes, or pick a route from the feed or radar.';
-const DEPART_COLUMN = 1;
-const PRICE_COLUMN = 3;
-const SEEN_COLUMN = 8;
+const DATES_COLUMN = 0;
+const PRICE_COLUMN = 1;
+const SEEN_COLUMN = 4;
 const CHANGE_COLUMN = 9;
 
 const WEEK_LONG = fare();
@@ -132,10 +132,10 @@ describe('RouteView', () => {
 
   it('summarises each trip kind and the well-priced lengths', async () => {
     await renderRoute();
-    const summary = textOf(screen.getByText('one way typical').closest('.stats') ?? document.body);
-    expect(summary).toContain('one way typical $120 one way lowest $70 one way prices seen 90');
-    expect(summary).toContain('round trip, Google range $180 to $320');
-    expect(summary).toContain('well-priced lengths 7n');
+    const [roundTrip, oneWay] = bodyRows(pane('usual prices'));
+    expect(cellTexts(roundTrip)).toEqual(['round trip', '$150', '$240', '$180 to $320', '420']);
+    expect(cellTexts(oneWay)).toEqual(['one way', '$70', '$120', '', '90']);
+    expect(textOf(pane('usual prices'))).toContain('Stays within 5% of the best price 7 nights');
   });
 
   it('says in each pane of an unobserved route what is missing', async () => {
@@ -174,28 +174,30 @@ describe('RouteView', () => {
     await renderRoute();
     const fares = pane('cheapest current fares');
     expect(column(fares, PRICE_COLUMN)).toEqual(['$90', '$180', '$210']);
-    expect(column(fares, 0)).toEqual(['one way', '7 nights', '4 nights']);
+    expect(column(fares, DATES_COLUMN)).toEqual([
+      'Mon 03/09/26 one way',
+      'Sat 03/07/26 to Sat 03/14/26 7 nights',
+      'Sun 03/08/26 to Thu 03/12/26 4 nights',
+    ]);
     expect(column(fares, SEEN_COLUMN)).toEqual(['- search', '- search', '- stale']);
   });
 
   it('sorts the current fares by the header that is pressed', async () => {
     await renderRoute();
     const fares = pane('cheapest current fares');
-    await press(fares, /^depart/);
-    expect(column(fares, DEPART_COLUMN)).toEqual(['Sat 03/07/26', 'Sun 03/08/26', 'Mon 03/09/26']);
+    await press(fares, /^dates/);
+    expect(column(fares, PRICE_COLUMN)).toEqual(['$180', '$210', '$90']);
   });
 
   it('sorts the current fares by any of their columns', async () => {
     await renderRoute();
     expect(await headersThatSort(pane('cheapest current fares'))).toEqual([
-      'trip',
-      'depart',
-      'return',
+      'dates',
+      'nights',
       'price',
       'z',
       'airline',
-      'cabin',
-      'outbound flight',
+      'flight time',
       'seen',
     ]);
   });

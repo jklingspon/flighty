@@ -1,5 +1,7 @@
 type Accessor<Row> = (row: Row) => string | number | null | undefined;
 export type Column<Row> = { label: string; value: Accessor<Row>; numeric?: boolean };
+/** One column, or several that share the header above a cell of two lines. */
+export type HeaderCell<Row> = Column<Row> | Column<Row>[];
 type SortDirection = 'ascending' | 'descending' | 'none';
 
 const MARKERS: Record<SortDirection, string> = {

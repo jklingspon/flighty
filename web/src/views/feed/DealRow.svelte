@@ -1,18 +1,10 @@
 <script lang="ts">
-  import AirlineWithBagFee from '../../components/AirlineWithBagFee.svelte';
   import ExternalLink from '../../components/ExternalLink.svelte';
-  import RouteLink from '../../components/RouteLink.svelte';
-  import {
-    age,
-    cabinLabel,
-    dateRange,
-    flightSummary,
-    percentBelow,
-    timeSpan,
-    tripLabel,
-    usd,
-    zScore,
-  } from '../../lib/format';
+  import FlightCell from '../../components/FlightCell.svelte';
+  import PlaceCell from '../../components/PlaceCell.svelte';
+  import PriceCell from '../../components/PriceCell.svelte';
+  import WhenCell from '../../components/WhenCell.svelte';
+  import { age, percentBelow, timeSpan, usd, zScore } from '../../lib/format';
   import { openRouteFromRow } from '../../lib/rowClick';
   import { zTone } from '../../lib/scoring';
   import type { Deal } from '../../lib/types';
@@ -43,47 +35,35 @@
   class={['clickable', { expired: deal.state === 'expired' }]}
   onclick={(click) => openRouteFromRow(click, deal)}
 >
-  <td><span class={['tag', deal.tier === 'mistake' ? 'bad' : 'accent']}>{deal.tier}</span></td>
-  <td><RouteLink origin={deal.origin} destination={deal.destination} /></td>
-  <td>{deal.city ?? ''} <span class="dim country">{deal.country ?? ''}</span></td>
-  <td class="dim">{tripLabel(deal.nights)}</td>
-  <td class="num price">{usd(deal.price)}</td>
-  <td>
+  <PlaceCell place={deal} />
+  <PriceCell price={deal.price} bagFee={deal.bag_fee} />
+  <td class="num">
+    {usd(deal.expected)}
     {#if deal.cheaper_nearby}
-      <ExternalLink class="notice" href={deal.cheaper_nearby.link}>
-        {deal.cheaper_nearby.origin}
-        {usd(deal.cheaper_nearby.price)}
-      </ExternalLink>
+      <div class="second">
+        <ExternalLink class="notice" href={deal.cheaper_nearby.link}>
+          {deal.cheaper_nearby.origin}
+          {usd(deal.cheaper_nearby.price)}
+        </ExternalLink>
+      </div>
     {/if}
   </td>
-  <td class="num dim">{usd(deal.expected)}</td>
-  <td class="num">{percentBelow(deal)}</td>
-  <td class={['num', zTone(deal.z)]}>{zScore(deal.z)}</td>
-  <td>{dateRange(deal)}</td>
-  <td><AirlineWithBagFee airline={deal.airline} bagFee={deal.bag_fee} /></td>
-  <td class="dim">{cabinLabel(deal.cabin)}</td>
-  <td class="dim flight">{flightSummary(deal)}</td>
-  <td class={STATE_TONES[deal.state]}>{stateLabel()}</td>
-  <td class="num dim">{age(t_checked)}</td>
+  <td class="num">
+    {percentBelow(deal)}
+    <div class={['second', zTone(deal.z)]}>{zScore(deal.z)}</div>
+  </td>
+  <WhenCell trip={deal} />
+  <FlightCell flight={deal} />
+  <td>
+    {#if deal.tier === 'mistake'}<span class="tag bad">mistake</span>{/if}
+    <span class={STATE_TONES[deal.state]}>{stateLabel()}</span>
+    <div class="second">checked {age(t_checked)} ago</div>
+  </td>
   <td><ExternalLink href={deal.link}>book</ExternalLink></td>
 </tr>
 
 <style>
-  .flight {
-    white-space: normal;
-  }
-  .price {
-    font-weight: 700;
-  }
-  .expired td {
-    color: var(--faint);
-  }
-  .expired .price {
-    text-decoration: line-through;
-  }
-  @media (max-width: 1500px) {
-    .country {
-      display: none;
-    }
+  .expired {
+    opacity: 0.62;
   }
 </style>

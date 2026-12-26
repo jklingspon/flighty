@@ -12,7 +12,7 @@
   import RecallPanel from './system/RecallPanel.svelte';
   import RecentRequestsPanel from './system/RecentRequestsPanel.svelte';
   import SourceAccuracyPanel from './system/SourceAccuracyPanel.svelte';
-  import SystemStats from './system/SystemStats.svelte';
+  import SourcesPanel from './system/SourcesPanel.svelte';
 
   const REFRESH_MS = 10000;
 
@@ -33,9 +33,11 @@
 <div class="layout">
   <FailureNote message={loading.failure} />
   {#if data}
-    <SystemStats {data} />
     <div class="grid columns">
-      <RecentRequestsPanel probes={data.recent} />
+      <div class="grid">
+        <SourcesPanel {data} />
+        <RecentRequestsPanel probes={data.recent} />
+      </div>
       <div class="grid">
         <ProductiveSlicesPanel arms={data.arms} />
         <SourceAccuracyPanel audit={data.audit} />

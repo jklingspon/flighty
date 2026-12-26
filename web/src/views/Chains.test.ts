@@ -89,12 +89,12 @@ describe('Chains', () => {
   it('takes home from the first origin group that is switched on', async () => {
     const paused = group({ id: 1, spec: 'BUR', enabled: false });
     const active = group({ id: 2, spec: 'SAN, LAX' });
-    await renderChains({ 'GET groups': () => [paused, active] });
+    await renderChains({ ...CHAINS, 'GET groups': () => [paused, active] });
     expect(homeField().value).toBe('SAN, LAX');
   });
 
   it('falls back to LAX when no origin group is switched on', async () => {
-    await renderChains({ 'GET groups': () => [group({ role: 'destination' })] });
+    await renderChains({ ...CHAINS, 'GET groups': () => [group({ role: 'destination' })] });
     expect(homeField().value).toBe('LAX');
   });
 
@@ -110,7 +110,7 @@ describe('Chains', () => {
     const api = await renderChains();
     await solve();
     await screen.findByText('$310');
-    expect(api.sent('POST chains/solve')[0].body).toEqual({
+    expect(api.sent('POST chains/solve').at(-1)?.body).toEqual({
       home: 'SAN, LAX',
       stops: DEFAULT_STOPS,
       ...WINDOW,
@@ -127,6 +127,12 @@ describe('Chains', () => {
       '$96',
       'book',
     ]);
+  });
+
+  it('solves the first plan without being asked', async () => {
+    const api = await renderChains();
+    await screen.findByText('$310');
+    expect(api.sent('POST chains/solve')).toHaveLength(1);
   });
 
   it('says so when the stored fares complete no itinerary', async () => {
@@ -146,7 +152,7 @@ describe('Chains', () => {
     await type(within(builder()).getAllByLabelText('most nights')[0], '6');
     await solve();
     await screen.findByText('$310');
-    expect(api.sent('POST chains/solve')[0].body).toMatchObject({
+    expect(api.sent('POST chains/solve').at(-1)?.body).toMatchObject({
       stops: [
         { spec: 'YVR', min_nights: 3, max_nights: 6 },
         { spec: 'PDX', min_nights: 2, max_nights: 5 },
@@ -161,7 +167,7 @@ describe('Chains', () => {
     await type(within(builder()).getByLabelText(/latest/), '2027-05-20');
     await solve();
     await screen.findByText('$310');
-    expect(api.sent('POST chains/solve')[0].body).toMatchObject({
+    expect(api.sent('POST chains/solve').at(-1)?.body).toMatchObject({
       home: 'BUR',
       start: '2027-05-01',
       end: '2027-05-20',
@@ -169,24 +175,23 @@ describe('Chains', () => {
   });
 
   it('shows why a plan was refused, and drops the reason once a plan solves', async () => {
-    const api = await renderChains({
-      ...CHAINS,
-      'POST chains/solve': rejection(422, 'a chain needs at least one stop'),
-    });
+    const api = await renderChains();
+    api.serve('POST chains/solve', rejection(422, 'a chain needs at least one stop'));
     await solve();
     await screen.findByRole('alert');
     expect(alerts(builder())).toEqual(['a chain needs at least one stop']);
     api.serve('POST chains/solve', () => SOLVED);
     await solve();
-    await screen.findByText('$310');
-    expect(alerts()).toEqual([]);
+    await waitFor(() => {
+      expect(alerts()).toEqual([]);
+    });
   });
 
   it('queues the missing legs, solves again and reports how many were queued', async () => {
     const api = await renderChains({ ...CHAINS, 'POST chains/scan': () => ({ queued: 14 }) });
     await press(builder(), 'scan missing legs');
-    await screen.findByText('$310');
-    expect(statusText()).toBe('14 one-way searches queued');
+    await screen.findByText('14 one-way searches queued');
+    expect(api.sent('POST chains/solve')).toHaveLength(2);
     expect(api.sent('POST chains/scan')[0].body).toMatchObject({ stops: DEFAULT_STOPS });
   });
 
@@ -201,7 +206,6 @@ describe('Chains', () => {
   it('solves again on every finished search while searches are pending', async () => {
     const pending = chainSolution({ progress: { queued: 6 } });
     const api = await renderChains({ ...CHAINS, 'POST chains/solve': () => pending });
-    await solve();
     await screen.findByText('6 searches pending');
     await tickJobPulse();
     await waitFor(() => {
@@ -211,7 +215,6 @@ describe('Chains', () => {
 
   it('leaves a finished solution alone when a search finishes elsewhere', async () => {
     const api = await renderChains();
-    await solve();
     await screen.findByText('$310');
     await tickJobPulse();
     await Promise.resolve();

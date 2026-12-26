@@ -34,6 +34,7 @@
       const groups = await get<Group[]>('groups');
       const firstOrigin = groups.find(isEnabledOrigin);
       plan.home = firstOrigin?.spec ?? FALLBACK_HOME;
+      await requestSolution();
     });
   }
 
@@ -75,8 +76,8 @@
 <style>
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--gap);
+    grid-template-columns: minmax(0, 0.6fr) minmax(0, 1fr);
+    gap: calc(1.6 * var(--gap));
     height: 100%;
   }
   @media (max-width: 1100px) {

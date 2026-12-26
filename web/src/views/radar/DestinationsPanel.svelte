@@ -4,7 +4,7 @@
   import SortHeaderRow from '../../components/SortHeaderRow.svelte';
   import { createAttempt } from '../../lib/attempt.svelte';
   import { discount } from '../../lib/scoring';
-  import { createSort, type Column } from '../../lib/sort.svelte';
+  import { createSort, type Column, type HeaderCell } from '../../lib/sort.svelte';
   import type { RadarFare } from '../../lib/types';
   import DestinationRow from './DestinationRow.svelte';
 
@@ -19,18 +19,22 @@
   ];
 
   const Z_COLUMN: Column<RadarFare> = { label: 'z', value: (fare) => fare.z, numeric: true };
-  const COLUMNS: Column<RadarFare>[] = [
-    { label: 'route', value: (fare) => fare.origin + fare.destination },
-    { label: 'city', value: (fare) => fare.city },
+  const COLUMNS: HeaderCell<RadarFare>[] = [
+    [
+      { label: 'route', value: (fare) => fare.origin + fare.destination },
+      { label: 'city', value: (fare) => fare.city },
+    ],
     { label: 'price', value: (fare) => fare.price, numeric: true },
     { label: 'typical', value: (fare) => fare.expected, numeric: true },
-    { label: 'off', value: discount, numeric: true },
-    Z_COLUMN,
-    { label: 'dates', value: (fare) => fare.depart_date },
-    { label: 'trip', value: (fare) => fare.nights ?? 0 },
-    { label: 'airline', value: (fare) => fare.airline },
-    { label: 'cabin', value: (fare) => fare.cabin },
-    { label: 'flight', value: (fare) => fare.duration_min },
+    [{ label: 'off', value: discount, numeric: true }, Z_COLUMN],
+    [
+      { label: 'dates', value: (fare) => fare.depart_date },
+      { label: 'nights', value: (fare) => fare.nights ?? 0 },
+    ],
+    [
+      { label: 'airline', value: (fare) => fare.airline },
+      { label: 'flight time', value: (fare) => fare.duration_min },
+    ],
     { label: 'seen', value: (fare) => -fare.last_seen, numeric: true },
   ];
 
@@ -63,14 +67,14 @@
   {/snippet}
   <table>
     <thead>
-      <SortHeaderRow {sort} columns={COLUMNS} actionColumns={2} />
+      <SortHeaderRow {sort} columns={COLUMNS} actionColumns={1} />
     </thead>
     <tbody>
       {#each ranked as fare (fare.destination)}
         <DestinationRow {fare} {checking} />
       {:else}
         <tr>
-          <td colspan="14" class="dim">
+          <td colspan="8" class="dim">
             No fare below its typical price here yet. Choose every fare to see all stored prices.
           </td>
         </tr>

@@ -20,8 +20,7 @@
 <section class="panel">
   <header>
     <h2>{title}</h2>
-    {#if note}<span class="note">{note}</span>{/if}
-    <span class="spacer"></span>
+    {#if note}<span class="note" title={note}>{note}</span>{/if}
     {#if actions}<span class="actions">{@render actions()}</span>{/if}
   </header>
   {#if error}<p class="failure"><FailureNote message={error} /></p>{/if}
@@ -30,51 +29,38 @@
 
 <style>
   .panel {
-    position: relative;
-    border: 1px solid var(--rule);
     display: flex;
     flex-direction: column;
     min-height: 0;
     min-width: 0;
-    padding: 0.95rem 1.5ch 0.5rem;
-    margin-top: 0.7em;
+    border-top: 2px solid var(--rule-strong);
   }
   header {
-    position: absolute;
-    top: -0.75em;
-    left: 1ch;
-    right: 1ch;
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    line-height: 1.5;
-  }
-  h2,
-  .note,
-  .actions {
-    background: var(--page);
-    padding: 0 1ch;
-    white-space: nowrap;
+    gap: 0.2rem 1.5ch;
+    padding: 0.3rem 0 0.35rem;
   }
   h2 {
     margin: 0;
     font-size: 1rem;
     font-weight: 700;
-    color: var(--accent);
+    white-space: nowrap;
   }
   .note {
-    color: var(--dim);
+    flex: 1 1 24ch;
     min-width: 0;
+    color: var(--dim);
     overflow: hidden;
     text-overflow: ellipsis;
-    padding-left: 0;
-  }
-  .spacer {
-    flex: 1 1 2ch;
-    min-width: 2ch;
+    white-space: nowrap;
   }
   .actions {
     display: flex;
-    gap: 1ch;
+    flex-wrap: wrap;
+    gap: 0.2rem 1.5ch;
+    margin-left: auto;
   }
   .failure {
     margin: 0 0 0.3rem;

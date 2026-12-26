@@ -32,9 +32,14 @@
 
 <Panel title="chain builder" note="one-way flights through every stop and back home">
   <div class="form">
-    <label>home <input bind:value={plan.home} size="24" /></label>
-    <label>earliest departure <input type="date" bind:value={plan.start} /></label>
-    <label>latest return <input type="date" bind:value={plan.end} /></label>
+    <div class="fields">
+      <label for="chain-home">home</label>
+      <input id="chain-home" bind:value={plan.home} />
+      <label for="chain-start">earliest departure</label>
+      <input id="chain-start" type="date" bind:value={plan.start} />
+      <label for="chain-end">latest return</label>
+      <input id="chain-end" type="date" bind:value={plan.end} />
+    </div>
     <table>
       <thead><HeaderRow labels={COLUMNS} /></thead>
       <tbody>
@@ -85,9 +90,13 @@
     flex-direction: column;
     gap: 0.6rem;
   }
+  .fields {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 32ch);
+    gap: 0.4rem 2ch;
+  }
   label {
     color: var(--dim);
-    font-size: 0.82rem;
   }
   .narrow {
     width: 5rem;

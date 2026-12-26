@@ -2,11 +2,17 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { fakeApi, rejection, unanswered, type Call, type Routes } from '../test/fakeApi';
 import { fare, group } from '../test/fixtures';
-import { alerts, bodyRows, column, headersThatSort, pane, press, textOf } from '../test/page';
+import {
+  alerts,
+  bodyRows,
+  cellTexts,
+  headersThatSort,
+  pane,
+  press,
+  routes,
+  textOf,
+} from '../test/page';
 import Radar from './Radar.svelte';
-
-const ROUTE_COLUMN = 0;
-const CITY_COLUMN = 1;
 
 const TOKYO = fare({
   destination: 'NRT',
@@ -69,7 +75,20 @@ function faresFor(call: Call) {
   return [TOKYO, LISBON, SEATTLE_ABOVE_TYPICAL];
 }
 
-const RADAR: Routes = { 'GET groups': () => [group()], 'GET radar': faresFor };
+const JAPAN_SEASON = {
+  group: 'Japan',
+  months: [
+    { month: '01', change: -0.21, trips: 40 },
+    { month: '07', change: 0.32, trips: 25 },
+    { month: '10', change: null, trips: 3 },
+  ],
+};
+
+const RADAR: Routes = {
+  'GET groups': () => [group()],
+  'GET radar': faresFor,
+  'GET seasons': () => [JAPAN_SEASON],
+};
 
 async function renderRadar(routes: Routes = RADAR) {
   const api = fakeApi(routes);
@@ -81,7 +100,7 @@ async function renderRadar(routes: Routes = RADAR) {
 
 describe('Radar', () => {
   it('frames both panes and offers the trip kinds before any answer arrives', () => {
-    fakeApi({ 'GET groups': unanswered, 'GET radar': unanswered });
+    fakeApi({ 'GET groups': unanswered, 'GET radar': unanswered, 'GET seasons': unanswered });
     render(Radar);
     expect(textOf(pane('destinations'))).toContain('0 priced');
     const kinds = within(pane('map')).getByRole('group', { name: 'trip kind' });
@@ -91,12 +110,12 @@ describe('Radar', () => {
 
   it('lists the fares below typical from the strongest signal down', async () => {
     const { destinations } = await renderRadar();
-    expect(column(destinations, ROUTE_COLUMN)).toEqual(['LAX > NRT', 'LAX > LIS']);
+    expect(routes(destinations)).toEqual(['LAX > NRT', 'LAX > LIS']);
     expect(textOf(destinations)).toContain('2 priced');
   });
 
   it('explains an empty list', async () => {
-    fakeApi({ 'GET groups': () => [group()], 'GET radar': () => [SEATTLE_ABOVE_TYPICAL] });
+    fakeApi({ ...RADAR, 'GET radar': () => [SEATTLE_ABOVE_TYPICAL] });
     render(Radar);
     await screen.findByRole('button', { name: 'SAN' });
     expect(textOf(pane('destinations'))).toContain('No fare below its typical price here yet.');
@@ -105,20 +124,16 @@ describe('Radar', () => {
   it('adds the fares at or above typical when every fare is chosen', async () => {
     const { destinations } = await renderRadar();
     await press(destinations, 'every fare');
-    expect(column(destinations, CITY_COLUMN)).toEqual([
-      'Tokyo Japan',
-      'Lisbon Portugal',
-      'Seattle United States',
-    ]);
+    expect(routes(destinations)).toEqual(['LAX > NRT', 'LAX > LIS', 'LAX > SEA']);
   });
 
   it('narrows the list to one continent and widens it again', async () => {
     const { destinations } = await renderRadar();
     const continents = within(destinations).getByRole('group', { name: 'continent' });
     await press(continents, 'EU');
-    expect(column(destinations, ROUTE_COLUMN)).toEqual(['LAX > LIS']);
+    expect(routes(destinations)).toEqual(['LAX > LIS']);
     await press(continents, 'all');
-    expect(column(destinations, ROUTE_COLUMN)).toHaveLength(2);
+    expect(routes(destinations)).toHaveLength(2);
   });
 
   it('asks for the fares of the origins that are switched on', async () => {
@@ -126,7 +141,7 @@ describe('Radar', () => {
     const origins = within(map).getByRole('group', { name: 'origins' });
     await press(origins, 'SAN');
     await screen.findByText(/Denver/);
-    expect(column(destinations, ROUTE_COLUMN)).toEqual(['SAN > DEN']);
+    expect(routes(destinations)).toEqual(['SAN > DEN']);
     expect(within(origins).getByRole('button', { pressed: true }).textContent.trim()).toBe('SAN');
     await press(origins, 'SAN');
     await screen.findByText('Tokyo');
@@ -137,15 +152,15 @@ describe('Radar', () => {
     const { map, destinations } = await renderRadar();
     await press(map, 'one way');
     await screen.findByText(/Honolulu/);
-    expect(column(destinations, ROUTE_COLUMN)).toEqual(['LAX > HNL']);
+    expect(routes(destinations)).toEqual(['LAX > HNL']);
   });
 
   it('sorts the list by the header that is pressed', async () => {
     const { destinations } = await renderRadar();
     await press(destinations, /^city/);
-    expect(column(destinations, CITY_COLUMN)).toEqual(['Lisbon Portugal', 'Tokyo Japan']);
+    expect(routes(destinations)).toEqual(['LAX > LIS', 'LAX > NRT']);
     await press(destinations, /^city/);
-    expect(column(destinations, CITY_COLUMN)).toEqual(['Tokyo Japan', 'Lisbon Portugal']);
+    expect(routes(destinations)).toEqual(['LAX > NRT', 'LAX > LIS']);
   });
 
   it('sorts by any of its columns', async () => {
@@ -158,10 +173,9 @@ describe('Radar', () => {
       'off',
       'z',
       'dates',
-      'trip',
+      'nights',
       'airline',
-      'cabin',
-      'flight',
+      'flight time',
       'seen',
     ]);
   });
@@ -176,6 +190,16 @@ describe('Radar', () => {
     expect(textOf(map)).toContain('$480 typical $800 -40%');
     await fireEvent.pointerLeave(tokyo);
     expect(textOf(map)).not.toContain('LAX to NRT');
+  });
+
+  it('shows how dear each month is for a group and leaves thin months blank', async () => {
+    const { api, map } = await renderRadar();
+    await screen.findByText('Japan', { selector: 'th' });
+    const [japan] = bodyRows(pane('cheap months')).slice(-1);
+    expect(cellTexts(japan).filter(Boolean).sort()).toEqual(['+32', '-21']);
+    await press(map, 'one way');
+    await screen.findByText(/Honolulu/);
+    expect(api.sent('GET seasons').at(-1)?.query).toEqual({ kind: 'ow' });
   });
 
   it('opens the route of a row that is clicked', async () => {
@@ -204,11 +228,12 @@ describe('Radar', () => {
     await screen.findByRole('alert');
     expect(alerts(destinations)).toEqual(['depart_date is in the past']);
     expect(alerts(map)).toEqual([]);
-    expect(column(destinations, ROUTE_COLUMN)).toEqual(['LAX > NRT', 'LAX > LIS']);
+    expect(routes(destinations)).toEqual(['LAX > NRT', 'LAX > LIS']);
   });
 
   it('reports failed fares in the destinations pane and failed origins in the map pane', async () => {
     fakeApi({
+      ...RADAR,
       'GET groups': rejection(500, 'database is locked'),
       'GET radar': rejection(503, 'fare store is rebuilding'),
     });

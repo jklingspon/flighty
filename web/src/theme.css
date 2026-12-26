@@ -4,7 +4,7 @@
   --raised: #1c1b17;
   --rule: #34322b;
   --rule-strong: #5d5a4e;
-  --ink: #ddd8c8;
+  --ink: #e4dfd0;
   --dim: #979280;
   --faint: #625e52;
   --accent: #e8b04a;
@@ -27,7 +27,7 @@
   --land: #24231e;
   --land-edge: #3d3b33;
   --mono: 'Iosevka', ui-monospace, Menlo, Consolas, monospace;
-  --gap: 1.4rem;
+  --gap: 1.25rem;
 }
 
 * {
@@ -107,20 +107,9 @@ select:focus {
 button {
   cursor: pointer;
   white-space: nowrap;
-  padding: 0;
+  padding: 0 1ch;
   color: var(--dim);
-}
-
-button::before {
-  content: '[';
-  color: var(--faint);
-  padding-right: 0.5ch;
-}
-
-button::after {
-  content: ']';
-  color: var(--faint);
-  padding-left: 0.5ch;
+  background: var(--raised);
 }
 
 button:hover,
@@ -130,12 +119,7 @@ button:focus-visible {
 
 button.active {
   color: var(--page);
-  background: var(--accent);
-}
-
-button.active::before,
-button.active::after {
-  color: var(--page);
+  background: var(--ink);
 }
 
 button.warn {
@@ -143,14 +127,11 @@ button.warn {
 }
 
 button.link {
+  padding: 0;
   color: inherit;
+  background: none;
   text-decoration: underline dotted var(--rule-strong);
   text-underline-offset: 0.22em;
-}
-
-button.link::before,
-button.link::after {
-  content: none;
 }
 
 button.link:hover {
@@ -166,8 +147,9 @@ th {
   text-align: left;
   font-weight: 400;
   color: var(--dim);
-  padding: 0.15rem 1ch 0.25rem;
+  padding: 0.15rem 1.2ch 0.25rem;
   border-bottom: 1px solid var(--rule-strong);
+  vertical-align: top;
   position: sticky;
   top: 0;
   background: var(--page);
@@ -175,9 +157,10 @@ th {
 }
 
 td {
-  padding: 0.15rem 1ch;
-  border-bottom: 1px dotted var(--rule);
+  padding: 0.2rem 1.2ch;
+  border-bottom: 1px solid var(--rule);
   white-space: nowrap;
+  vertical-align: top;
 }
 
 th:first-child,
@@ -191,6 +174,11 @@ tbody tr:hover {
 
 tbody tr:hover td:first-child {
   box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.second {
+  color: var(--dim);
+  font-size: 0.92em;
 }
 
 tr.clickable {

@@ -17,8 +17,8 @@ function headerRow(): HTMLTableRowElement {
 
 function renderHeaders(sort: Sort<Row>): void {
   const row = headerRow();
-  render(SortHeader<Row>, { target: row, props: { sort, column: CITY } });
-  render(SortHeader<Row>, { target: row, props: { sort, column: PRICE } });
+  render(SortHeader<Row>, { target: row, props: { sort, columns: [CITY] } });
+  render(SortHeader<Row>, { target: row, props: { sort, columns: [PRICE] } });
 }
 
 function header(label: string): HTMLElement {
@@ -64,6 +64,18 @@ describe('SortHeader', () => {
 });
 
 describe('SortHeaderRow', () => {
+  it('stacks the columns of a two-line cell in one header', async () => {
+    const table = document.createElement('table');
+    document.body.append(table);
+    const props = { sort: createSort(CITY), columns: [[CITY, PRICE]] };
+    render(SortHeaderRow<Row>, { target: table.createTHead(), props });
+    const stacked = screen.getByRole('columnheader');
+    expect(stacked.getAttribute('aria-sort')).toBe('ascending');
+    await fireEvent.click(screen.getByRole('button', { name: 'price' }));
+    await fireEvent.click(screen.getByRole('button', { name: /^price/ }));
+    expect(stacked.getAttribute('aria-sort')).toBe('descending');
+  });
+
   it('follows the sortable headers with blank ones for the action columns', () => {
     const table = document.createElement('table');
     document.body.append(table);

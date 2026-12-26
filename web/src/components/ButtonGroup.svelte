@@ -9,6 +9,6 @@
 <style>
   .group {
     display: flex;
-    gap: inherit;
+    gap: 1px;
   }
 </style>

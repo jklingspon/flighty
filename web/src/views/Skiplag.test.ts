@@ -53,8 +53,8 @@ describe('Skiplag', () => {
     const titles = screen.getAllByRole('heading').map(textOf);
     expect(titles).toEqual([
       'hidden-city fares',
-      'other gateways',
       'throwaway round trips',
+      'other gateways',
       'risks',
     ]);
     expect(textOf(pane('risks'))).toContain('Carry-on only.');
@@ -123,6 +123,7 @@ describe('Skiplag', () => {
       '$260',
       'Alaska',
       'AS 331, leaves 8:30am, nonstop, 2h 30m',
+      '-',
       'book',
     ]);
   });

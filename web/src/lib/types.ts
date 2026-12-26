@@ -64,7 +64,7 @@ export type Fare = FlightDetails &
 
 export type RadarFare = Fare & DestinationPlace;
 
-export type Throwaway = RadarFare & { one_way_price: number };
+export type Throwaway = RadarFare & { one_way_price: number; seen_at: number };
 
 export type Tip = {
   id: number;
@@ -312,7 +312,12 @@ export type Overview = {
   daily_budget: number;
   jobs_queued: number;
   scan_enabled: boolean;
+  alerts_configured: boolean;
 };
+
+export type SeasonMonth = { month: string; change: number | null; trips: number };
+
+export type GroupSeason = { group: string; months: SeasonMonth[] };
 
 type RoutePlace = { city?: string; country?: string };
 

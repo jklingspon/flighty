@@ -38,6 +38,13 @@ describe('StatusBar', () => {
     expect(screen.getByText('5').classList.contains('bad')).toBe(true);
   });
 
+  it('points to the setup view while no alert channel is set', async () => {
+    fakeApi({ 'GET overview': () => overview({ alerts_configured: false }) });
+    render(StatusBar);
+    const notice = await screen.findByRole('link', { name: 'no alert channel set' });
+    expect(notice.getAttribute('href')).toBe('#/setup');
+  });
+
   it('says when scanning is paused', async () => {
     fakeApi({ 'GET overview': () => overview({ scan_enabled: false }) });
     render(StatusBar);

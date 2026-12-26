@@ -189,18 +189,22 @@ describe('System', () => {
     });
   });
 
-  it('summarises each provider and the scan coverage', async () => {
-    fakeApi(BUSY);
+  it('summarises each source and the scan coverage', async () => {
+    fakeApi({ 'GET system': () => BUSY_SYSTEM, 'GET recall': () => recall() });
     render(System);
-    await screen.findByText('recent requests');
-    const summary = textOf(screen.getByText('scan slices').closest('.stats') ?? document.body);
-    expect(summary).toContain('google requests 200');
-    expect(summary).toContain('google avg ms 812 google state ok');
-    expect(summary).toContain('skiplagged state backoff 90s');
-    expect(summary).toContain('google last answer 3m');
-    expect(summary).toContain('skiplagged last answer none today');
-    expect(summary).toContain('scan slices 1,200 slices visited 300');
-    expect(summary).toContain('travelpayouts on');
+    await screen.findByText('paused for 90s');
+    const sources = pane('sources');
+    const [google, skiplagged] = bodyRows(sources).map(cellTexts);
+    expect(google).toEqual(['google', '200', '95%', '812 ms', '3m ago', 'ok']);
+    expect(skiplagged).toEqual([
+      'skiplagged',
+      '20',
+      '0%',
+      '400 ms',
+      'none today',
+      'paused for 90s',
+    ]);
+    expect(textOf(sources)).toMatch(/of [\d,]+ scan slices visited/);
   });
 
   it('lists recent requests with the error of a failed one', async () => {
@@ -295,6 +299,6 @@ describe('System', () => {
     expect(screen.getByText(/No checks yet/)).toBeTruthy();
     expect(screen.getByText(/No published deal from your origins/)).toBeTruthy();
     expect(screen.getByText('No deal opened in the last 30 days.')).toBeTruthy();
-    expect(screen.getByText('no token')).toBeTruthy();
+    expect(screen.getByText(/travelpayouts has no token/)).toBeTruthy();
   });
 });

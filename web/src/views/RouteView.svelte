@@ -10,9 +10,9 @@
   import PriceHistoryPanel from './route/PriceHistoryPanel.svelte';
   import RoundTripGridPanel from './route/RoundTripGridPanel.svelte';
   import RouteBar from './route/RouteBar.svelte';
-  import RouteStats from './route/RouteStats.svelte';
   import TrackedFlightsPanel from './route/TrackedFlightsPanel.svelte';
   import TripLengthPanel from './route/TripLengthPanel.svelte';
+  import UsualPricesPanel from './route/UsualPricesPanel.svelte';
 
   let { origin, destination }: { origin: string; destination: string } = $props();
 
@@ -44,20 +44,22 @@
   {#if !data}
     <div class="dim">Enter two airport codes, or pick a route from the feed or radar.</div>
   {:else}
-    <RouteStats stats={data.stats} lengths={data.lengths} />
     <div class="grid charts">
-      <RoundTripGridPanel fares={data.round_trips} />
-      <TripLengthPanel lengths={data.lengths} />
-      <PriceHistoryPanel history={data.history} tripHistory={data.trip_history} />
-      <OneWayFaresPanel fares={data.one_ways} />
-      <BookingWindowPanel timing={data.timing.rt ?? data.timing.ow} />
-      <div class="full-width">
+      <div class="fares">
         <CurrentFaresPanel
           roundTrips={data.round_trips}
           oneWays={data.one_ways}
           onqueued={() => (message = 'live check queued')}
         />
       </div>
+      <div class="grid beside-fares">
+        <UsualPricesPanel stats={data.stats} lengths={data.lengths} />
+        <PriceHistoryPanel history={data.history} tripHistory={data.trip_history} />
+      </div>
+      <RoundTripGridPanel fares={data.round_trips} />
+      <TripLengthPanel lengths={data.lengths} />
+      <OneWayFaresPanel fares={data.one_ways} />
+      <BookingWindowPanel timing={data.timing.rt ?? data.timing.ow} />
       <div class="full-width">
         <TrackedFlightsPanel flights={data.flights} />
       </div>
@@ -78,6 +80,13 @@
     .charts {
       grid-template-columns: minmax(0, 1fr);
     }
+  }
+  .fares {
+    display: grid;
+    max-height: 32rem;
+  }
+  .beside-fares {
+    align-content: start;
   }
   .full-width {
     grid-column: 1 / -1;

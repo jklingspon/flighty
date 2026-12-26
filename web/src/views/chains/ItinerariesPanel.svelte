@@ -35,10 +35,10 @@
           <tbody>
             {#each itinerary.legs as leg (leg.date + leg.origin)}
               <tr>
-                <td>{routeLabel(leg.origin, leg.destination)}</td>
-                <td>{dayAndDate(leg.date)}</td>
-                <td>{leg.airline}</td>
-                <td class="dim">{flightSummary(leg)}</td>
+                <td class="route">{routeLabel(leg.origin, leg.destination)}</td>
+                <td class="date">{dayAndDate(leg.date)}</td>
+                <td class="airline">{leg.airline}</td>
+                <td class="dim flight">{flightSummary(leg)}</td>
                 <td class="num">{usd(leg.price)}</td>
                 <td><ExternalLink href={leg.link}>book</ExternalLink></td>
               </tr>
@@ -73,6 +73,19 @@
   .itinerary {
     border-top: 1px solid var(--rule);
     padding: 0.6rem 0;
+  }
+  .route {
+    min-width: 12ch;
+  }
+  .date {
+    min-width: 17ch;
+  }
+  .airline {
+    min-width: 26ch;
+  }
+  .flight {
+    width: 100%;
+    white-space: normal;
   }
   .total {
     font-size: 1.4rem;

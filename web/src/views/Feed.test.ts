@@ -21,7 +21,7 @@ import {
   tip,
   watchedTrip,
 } from '../test/fixtures';
-import { alerts, column, headersThatSort, pane, press, textOf } from '../test/page';
+import { alerts, column, headersThatSort, pane, press, routes, textOf } from '../test/page';
 import Feed from './Feed.svelte';
 
 const T_NOW = 1_800_000_000;
@@ -34,8 +34,7 @@ const PANES = [
   'published deals',
   'hidden-city',
 ];
-const ROUTE_COLUMN = 1;
-const PRICE_COLUMN = 4;
+const PRICE_COLUMN = 1;
 
 const EMPTY_FEED = {
   'GET deals': () => [],
@@ -48,8 +47,8 @@ const EMPTY_FEED = {
 };
 
 function everyRoute(reply: Reply): Routes {
-  const routes = Object.keys(EMPTY_FEED).map((route): [string, Reply] => [route, reply]);
-  return Object.fromEntries(routes);
+  const replies = Object.keys(EMPTY_FEED).map((route): [string, Reply] => [route, reply]);
+  return Object.fromEntries(replies);
 }
 
 async function tickDealPulse(): Promise<void> {
@@ -107,7 +106,7 @@ describe('Feed', () => {
     api.serve('GET deals', rejection(500, 'database is locked'));
     await tickDealPulse();
     await screen.findByRole('alert');
-    expect(column(pane('deals'), ROUTE_COLUMN)).toEqual(['LAX > NRT']);
+    expect(routes(pane('deals'))).toEqual(['LAX > NRT']);
     api.serve('GET deals', () => [deal({ destination: 'KIX', city: 'Osaka' })]);
     await tickDealPulse();
     await screen.findByText('Osaka');
@@ -136,7 +135,7 @@ describe('deals pane', () => {
 
   it('lists the active deals from the strongest signal down and counts them', async () => {
     const deals = await renderDeals();
-    expect(column(deals, ROUTE_COLUMN)).toEqual(['LAX > HNL', 'LAX > NRT', 'LAX > LIS']);
+    expect(routes(deals)).toEqual(['LAX > HNL', 'LAX > NRT', 'LAX > LIS']);
     expect(textOf(deals)).toContain('3 shown');
   });
 
@@ -144,7 +143,7 @@ describe('deals pane', () => {
     const deals = await renderDeals();
     await press(within(deals).getByRole('group', { name: 'deal state' }), 'missed');
     await screen.findByText('LAX > CDG');
-    expect(column(deals, ROUTE_COLUMN)).toEqual(['LAX > CDG']);
+    expect(routes(deals)).toEqual(['LAX > CDG']);
     expect(textOf(deals)).toContain('1 shown');
   });
 
@@ -152,11 +151,11 @@ describe('deals pane', () => {
     const deals = await renderDeals();
     const kinds = within(deals).getByRole('group', { name: 'trip kind' });
     await press(kinds, 'one way');
-    expect(column(deals, ROUTE_COLUMN)).toEqual(['LAX > HNL']);
+    expect(routes(deals)).toEqual(['LAX > HNL']);
     await press(kinds, 'round trip');
-    expect(column(deals, ROUTE_COLUMN)).toEqual(['LAX > NRT', 'LAX > LIS']);
+    expect(routes(deals)).toEqual(['LAX > NRT', 'LAX > LIS']);
     await press(kinds, 'all trips');
-    expect(column(deals, ROUTE_COLUMN)).toHaveLength(DEALS.length);
+    expect(routes(deals)).toHaveLength(DEALS.length);
   });
 
   it('leaves out deals outside your travel dates, except mistake fares, until asked', async () => {
@@ -170,9 +169,9 @@ describe('deals pane', () => {
     render(Feed);
     await screen.findByText('LAX > NRT');
     const deals = pane('deals');
-    expect(column(deals, ROUTE_COLUMN)).toEqual(['LAX > LIS', 'LAX > NRT']);
+    expect(routes(deals)).toEqual(['LAX > LIS', 'LAX > NRT']);
     await press(within(deals).getByRole('group', { name: 'travel dates' }), 'all dates');
-    expect(column(deals, ROUTE_COLUMN)).toHaveLength(dealsAnyTime.length);
+    expect(routes(deals)).toHaveLength(dealsAnyTime.length);
   });
 
   it('sorts by a column when its header is pressed, and reverses on the second press', async () => {
@@ -188,19 +187,17 @@ describe('deals pane', () => {
   it('sorts by any of its columns', async () => {
     const deals = await renderDeals();
     expect(await headersThatSort(deals)).toEqual([
-      'tier',
       'route',
-      'destination',
-      'trip',
+      'city',
       'price',
-      'cheaper',
       'typical',
+      'cheaper from',
       'off',
       'z',
       'dates',
+      'nights',
       'airline',
-      'cabin',
-      'outbound flight',
+      'flight time',
       'state',
       'checked',
     ]);

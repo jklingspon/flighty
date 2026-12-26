@@ -7,8 +7,8 @@
 
 <div class="layout">
   <HiddenCityFaresPanel />
-  <GatewayTripsPanel />
   <ThrowawaysPanel />
+  <GatewayTripsPanel />
   <Panel title="risks">
     <ul>
       <li>Carry-on only. Checked bags travel to the ticketed destination.</li>
@@ -35,7 +35,7 @@
 <style>
   .layout {
     display: grid;
-    grid-template-rows: minmax(0, 1fr) minmax(0, 0.7fr) minmax(0, 0.6fr) auto;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 0.8fr) minmax(5rem, auto) auto;
     gap: var(--gap);
     height: 100%;
   }

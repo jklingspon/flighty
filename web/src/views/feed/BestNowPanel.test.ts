@@ -7,13 +7,11 @@ import BestNowPanel from './BestNowPanel.svelte';
 const COLUMN = {
   group: 0,
   boughtAs: 1,
-  flyOut: 2,
-  flyBack: 3,
-  length: 4,
-  airline: 5,
-  checked: 6,
-  off: 7,
-  total: 8,
+  flights: 2,
+  airline: 3,
+  checked: 4,
+  off: 5,
+  total: 6,
 };
 
 function serve(groups: GroupBest[]): void {
@@ -56,10 +54,10 @@ describe('BestNowPanel', () => {
     const [row] = await renderRows([{ group: 'Pacific Northwest', trips: [completeTrip()] }]);
     const texts = cells(row);
     expect(texts[COLUMN.group]).toBe('Pacific Northwest');
-    expect(texts[COLUMN.boughtAs]).toBe('round trip');
-    expect(texts[COLUMN.flyOut]).toBe('LAX > SEA Sat 03/07/26 8:30am AS 331');
-    expect(texts[COLUMN.flyBack]).toBe('SEA > LAX Sat 03/14/26 5:05pm AS 331');
-    expect(texts[COLUMN.length]).toBe('7n');
+    expect(texts[COLUMN.boughtAs]).toBe('round trip 7 nights');
+    expect(texts[COLUMN.flights]).toBe(
+      'LAX > SEA Sat 03/07/26 8:30am AS 331 SEA > LAX Sat 03/14/26 5:05pm AS 331',
+    );
     expect(texts[COLUMN.total]).toBe('$200');
     expect(links(row)).toEqual([{ text: 'both flights', href: 'https://example.test/both' }]);
   });
@@ -86,8 +84,7 @@ describe('BestNowPanel', () => {
     const [row] = await renderRows([{ group: 'Japan', trips: [outboundOnly] }]);
     const texts = cells(row);
     expect(texts[COLUMN.boughtAs]).toBe('one way so far');
-    expect(texts[COLUMN.flyBack]).toBe('searching');
-    expect(texts[COLUMN.length]).toBe('');
+    expect(texts[COLUMN.flights]).toContain('searching for the way back');
     expect(links(row).map((link) => link.text)).toEqual(['out $120']);
   });
 

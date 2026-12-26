@@ -312,6 +312,7 @@ export function throwaway(overrides: Partial<Throwaway> = {}): Throwaway {
   return {
     ...fare({ city: 'Seattle', country: 'United States' }),
     one_way_price: 260,
+    seen_at: 0,
     ...overrides,
   };
 }
@@ -489,6 +490,7 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
     daily_budget: 400,
     jobs_queued: 9,
     scan_enabled: true,
+    alerts_configured: true,
     ...overrides,
   };
 }

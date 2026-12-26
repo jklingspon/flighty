@@ -23,14 +23,19 @@ export function column(container: HTMLElement, position: number): string[] {
   return bodyRows(container).map((row) => cellTexts(row)[position]);
 }
 
+/** The routes named in the first cell of each row. */
+export function routes(container: HTMLElement): string[] {
+  return bodyRows(container).map((row) => textOf(within(row).getAllByRole('link')[0]));
+}
+
 export async function headersThatSort(container: HTMLElement): Promise<string[]> {
   const sorting: string[] = [];
   for (const header of within(container).getAllByRole('columnheader')) {
-    const button = within(header).queryByRole('button');
-    if (!button) continue;
-    await fireEvent.click(button);
-    const isSorting = header.getAttribute('aria-sort') !== 'none';
-    if (isSorting) sorting.push(textOf(header).replace(/ \W$/, ''));
+    for (const button of within(header).queryAllByRole('button')) {
+      await fireEvent.click(button);
+      const isSorting = header.getAttribute('aria-sort') !== 'none';
+      if (isSorting) sorting.push(textOf(button).replace(/ \W$/, ''));
+    }
   }
   return sorting;
 }

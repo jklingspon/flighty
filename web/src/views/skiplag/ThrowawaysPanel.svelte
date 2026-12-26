@@ -3,7 +3,7 @@
   import HeaderRow from '../../components/HeaderRow.svelte';
   import Panel from '../../components/Panel.svelte';
   import { get } from '../../lib/api';
-  import { flightSummary, routeLabel, shortDate, usd } from '../../lib/format';
+  import { age, flightSummary, routeLabel, shortDate, usd } from '../../lib/format';
   import { createQuery } from '../../lib/refresh.svelte';
   import type { Throwaway } from '../../lib/types';
 
@@ -16,9 +16,10 @@
     'one way',
     'airline',
     'outbound flight',
+    'seen',
     '',
   ];
-  const NUMERIC_COLUMNS = ['round trip', 'one way'];
+  const NUMERIC_COLUMNS = ['round trip', 'one way', 'seen'];
 
   function tripKey(fare: Throwaway): string {
     return [fare.origin, fare.destination, fare.depart_date, fare.return_date].join('|');
@@ -45,11 +46,12 @@
           <td class="num dim">{usd(fare.one_way_price)}</td>
           <td>{fare.airline}</td>
           <td class="dim">{flightSummary(fare)}</td>
+          <td class="num dim">{age(fare.seen_at)}</td>
           <td><ExternalLink href={fare.link}>book</ExternalLink></td>
         </tr>
       {:else}
         <tr>
-          <td colspan="9" class="dim">
+          <td colspan="10" class="dim">
             None found yet. Cheap round trips get a matching one-way search automatically.
           </td>
         </tr>
