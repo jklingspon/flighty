@@ -8,6 +8,7 @@ from flighty.alerts import rules
 from flighty.analysis import audit, recall_causes
 from flighty.analysis.baseline import refit_distance_priors
 from flighty.analysis.group_best import group_bests
+from flighty.analysis.season import refit_month_offsets
 from flighty.app import App
 from flighty.clock import SECONDS_PER_DAY, SECONDS_PER_HOUR, SECONDS_PER_MINUTE, now, today
 from flighty.db.backup import back_up
@@ -155,8 +156,10 @@ class Maintenance:
             app.events.publish("tip", {"title": tip.title})
 
     def refit_priors(self) -> None:
-        if refit_distance_priors(self._app.db, self._app.index):
-            self._app.scorer.reload_priors()
+        app = self._app
+        refit_distance_priors(app.db, app.index)
+        refit_month_offsets(app.db, app.index)
+        app.scorer.reload_priors()
 
     def pull_travelpayouts(self) -> None:
         app = self._app

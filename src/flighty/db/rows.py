@@ -352,6 +352,18 @@ class FittedPrior(TableRow):
 
 
 @dataclass(frozen=True)
+class MonthOffset(TableRow):
+    """The place is an airport code or a two-letter country code."""
+
+    TABLE: ClassVar[str] = "month_offset"
+
+    place: str
+    kind: str
+    month: str
+    shift: float
+
+
+@dataclass(frozen=True)
 class RouteStat(TableRow):
     TABLE: ClassVar[str] = "route_stat"
 

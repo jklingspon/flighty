@@ -73,10 +73,10 @@ def test_retention_covers_every_reader_of_old_observations():
 def test_pruning_leaves_the_route_statistics_as_they_were(app):
     for days_ago in range(0, 2 * OBSERVATION_RETENTION_DAYS, 20):
         observe(app, days_ago, price=400.0 + days_ago)
-    refresh_route_stats(app.db, [ROUTE])
+    refresh_route_stats(app.db, [ROUTE], app.scorer.seasons)
     before = route_stats(app.db, [ROUTE])[ROUTE]
     Maintenance(app).prune_price_history()
-    refresh_route_stats(app.db, [ROUTE])
+    refresh_route_stats(app.db, [ROUTE], app.scorer.seasons)
     after = route_stats(app.db, [ROUTE])[ROUTE]
     assert (after.n, after.median_log, after.mad_log, after.min_price) == (
         before.n,

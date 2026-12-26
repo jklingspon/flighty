@@ -81,6 +81,14 @@ CREATE TABLE IF NOT EXISTS route_stat (
     PRIMARY KEY (origin, destination, kind)
 ) WITHOUT ROWID;
 
+CREATE TABLE IF NOT EXISTS month_offset (
+    place TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    month TEXT NOT NULL,
+    shift REAL NOT NULL,
+    PRIMARY KEY (place, kind, month)
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS distance_prior (
     kind TEXT PRIMARY KEY,
     intercept REAL NOT NULL,

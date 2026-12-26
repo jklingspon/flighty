@@ -5,7 +5,7 @@ whose own prices are known.
 """
 
 import math
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from itertools import chain
 from statistics import median
@@ -14,12 +14,13 @@ from typing import NamedTuple
 import numpy as np
 
 from flighty.analysis.insight import PriceRange, Route, typical_ranges
+from flighty.analysis.season import Seasons
 from flighty.clock import SECONDS_PER_DAY, now
 from flighty.db import Database, named, upsert_into, value_rows
 from flighty.db.rows import FittedPrior, RouteStat
 from flighty.geo import AirportIndex, log_km
 from flighty.geo.groups import enabled_airports
-from flighty.providers import HORIZON_SOURCE
+from flighty.providers import HORIZON_SOURCE, Quote
 from flighty.trip import KIND_SQL, ONE_WAY, ROUND_TRIP
 
 HISTORY_DAYS = 120
@@ -31,6 +32,7 @@ MIN_OBSERVATIONS_PER_ROUTE = 3
 FALLBACK_KM = 3000.0
 INSIGHT_HISTORY_CREDIT = 8
 HOME_AIRPORTS_FRESH_S = 60
+DatedPrice = tuple[str, float]
 ROUTE_KEY = ("origin", "destination", "kind")
 STORE_ROUTE_STAT = upsert_into(RouteStat.TABLE, RouteStat.column_names(), key=ROUTE_KEY)
 STORE_PRIOR = upsert_into(FittedPrior.TABLE, FittedPrior.column_names(), key=("kind",))
@@ -71,6 +73,9 @@ class Expectation(NamedTuple):
         """False when the route has too few prices and rests on its distance."""
         return self.history >= MIN_OBSERVATIONS_PER_ROUTE
 
+    def in_month(self, offset: float) -> "Expectation":
+        return self._replace(mean=self.mean + offset)
+
     def score(self, price: float) -> Score:
         z = (math.log(price) - self.mean) / self.sigma
         return Score(expected=math.exp(self.mean), z=z, history=self.history)
@@ -86,6 +91,7 @@ class Scorer:
         self.reload_priors()
 
     def reload_priors(self) -> None:
+        self.seasons = Seasons(self._db, self._index)
         fitted = self._db.select(FittedPrior, f"SELECT {FittedPrior.columns()} FROM distance_prior")
         for prior in fitted:
             self._priors[prior.kind] = DistancePrior(prior.intercept, prior.slope, prior.sigma)
@@ -93,6 +99,16 @@ class Scorer:
     def score(self, origin: str, destination: str, kind: str, price: float) -> Score:
         route = (origin, destination, kind)
         return self.expectations([route])[route].score(price)
+
+    def score_quotes(self, quotes: Sequence[Quote]) -> list[Score]:
+        """Each quote against the typical price of its route in its month of departure."""
+        expectations = self.expectations({quote.route for quote in quotes})
+        return [
+            expectations[quote.route]
+            .in_month(self.seasons.offset(quote.route, quote.depart_date))
+            .score(quote.price)
+            for quote in quotes
+        ]
 
     def prior_price(self, origin: str, destination: str, kind: str) -> float:
         km = self._index.distance_km(origin, destination) or FALLBACK_KM
@@ -148,11 +164,11 @@ def route_stats(db: Database, routes: Collection[Route]) -> dict[Route, RouteSta
     return {(stat.origin, stat.destination, stat.kind): stat for stat in stats}
 
 
-def refresh_route_stats(db: Database, routes: Collection[Route]) -> None:
+def refresh_route_stats(db: Database, routes: Collection[Route], seasons: Seasons) -> None:
     """Recomputes the statistics of the routes from their recent observations, in one read."""
     updated_at = now()
     refreshed = [
-        _route_stat(route, prices, updated_at)
+        _route_stat(route, prices, seasons, updated_at)
         for route, prices in _recent_prices(db, set(routes)).items()
     ]
     db.executemany(STORE_ROUTE_STAT, [named(stat) for stat in refreshed])
@@ -187,7 +203,7 @@ def _centred_on_cheapest(
     return own[route]._replace(mean=cheapest_mean)
 
 
-def _recent_prices(db: Database, routes: Collection[Route]) -> dict[Route, list[float]]:
+def _recent_prices(db: Database, routes: Collection[Route]) -> dict[Route, list[DatedPrice]]:
     """The lowest price per trip and day, so a trip watched closely does not outweigh the rest.
 
     The cheapest dates of a horizon sweep are left out, since they would lower every median.
@@ -197,7 +213,8 @@ def _recent_prices(db: Database, routes: Collection[Route]) -> dict[Route, list[
     since = now() - HISTORY_DAYS * SECONDS_PER_DAY
     rows = db.query(
         f"WITH wanted(origin, destination, kind) AS (VALUES {value_rows(routes)}) "
-        "SELECT wanted.origin, wanted.destination, wanted.kind, MIN(observation.price) "
+        "SELECT wanted.origin, wanted.destination, wanted.kind, observation.depart_date, "
+        "MIN(observation.price) "
         "FROM wanted JOIN observation ON observation.origin = wanted.origin "
         "AND observation.destination = wanted.destination AND observation.seen_at >= ? "
         f"WHERE {KIND_SQL} = wanted.kind AND observation.source != ? "
@@ -205,24 +222,30 @@ def _recent_prices(db: Database, routes: Collection[Route]) -> dict[Route, list[
         "observation.return_date, observation.seen_at / ?",
         (*chain.from_iterable(routes), since, HORIZON_SOURCE, SECONDS_PER_DAY),
     )
-    prices: dict[Route, list[float]] = {}
-    for origin, destination, kind, price in rows:
-        prices.setdefault((origin, destination, kind), []).append(price)
+    prices: dict[Route, list[DatedPrice]] = {}
+    for origin, destination, kind, depart_date, price in rows:
+        prices.setdefault((origin, destination, kind), []).append((depart_date, price))
     return prices
 
 
-def _route_stat(route: Route, prices: list[float], updated_at: int) -> RouteStat:
+def _route_stat(
+    route: Route, prices: list[DatedPrice], seasons: Seasons, updated_at: int
+) -> RouteStat:
+    """The median of the prices as seen, and their spread once the season is taken out."""
     origin, destination, kind = route
-    log_prices = [math.log(price) for price in prices]
-    median_log = median(log_prices)
+    log_prices = [math.log(price) for _, price in prices]
+    without_season = [
+        math.log(price) - seasons.offset(route, depart_date) for depart_date, price in prices
+    ]
+    center = median(without_season)
     return RouteStat(
         origin=origin,
         destination=destination,
         kind=kind,
         n=len(prices),
-        median_log=median_log,
-        mad_log=median(abs(log_price - median_log) for log_price in log_prices),
-        min_price=min(prices),
+        median_log=median(log_prices),
+        mad_log=median(abs(log_price - center) for log_price in without_season),
+        min_price=min(price for _, price in prices),
         updated_at=updated_at,
     )
 

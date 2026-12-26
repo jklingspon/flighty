@@ -44,7 +44,7 @@ def remember_routes_on_the_true_line(app, routes: int) -> None:
 def test_route_statistics_are_the_median_spread_and_lowest_of_recent_prices(app):
     for days_ago, price in enumerate((400.0, 500.0, 800.0)):
         observe(app, price, days_ago=days_ago)
-    refresh_route_stats(app.db, [TOKYO_ONE_WAY])
+    refresh_route_stats(app.db, [TOKYO_ONE_WAY], app.scorer.seasons)
     stat = route_stats(app.db, [TOKYO_ONE_WAY])[TOKYO_ONE_WAY]
     assert (stat.n, stat.min_price) == (3, 400.0)
     assert math.isclose(stat.median_log, math.log(500.0))
@@ -54,7 +54,7 @@ def test_route_statistics_are_the_median_spread_and_lowest_of_recent_prices(app)
 def test_a_trip_seen_many_times_in_a_day_counts_once_at_its_lowest(app):
     for price in (400.0, 390.0, 395.0):
         observe(app, price)
-    refresh_route_stats(app.db, [TOKYO_ONE_WAY])
+    refresh_route_stats(app.db, [TOKYO_ONE_WAY], app.scorer.seasons)
     stat = route_stats(app.db, [TOKYO_ONE_WAY])[TOKYO_ONE_WAY]
     assert stat.n == 1
     assert math.isclose(stat.median_log, math.log(390.0))
@@ -63,7 +63,7 @@ def test_a_trip_seen_many_times_in_a_day_counts_once_at_its_lowest(app):
 def test_an_even_number_of_prices_has_the_mean_of_the_middle_two_as_median(app):
     for days_ago, price in enumerate((400.0, 500.0, 600.0, 900.0)):
         observe(app, price, days_ago=days_ago)
-    refresh_route_stats(app.db, [TOKYO_ONE_WAY])
+    refresh_route_stats(app.db, [TOKYO_ONE_WAY], app.scorer.seasons)
     stat = route_stats(app.db, [TOKYO_ONE_WAY])[TOKYO_ONE_WAY]
     assert math.isclose(stat.median_log, (math.log(500.0) + math.log(600.0)) / 2)
 
@@ -72,7 +72,7 @@ def test_one_ways_and_round_trips_of_a_route_are_kept_apart(app):
     observe(app, 500.0)
     observe(app, 900.0, back="2099-03-09")
     observe(app, 950.0, back="2099-03-10")
-    refresh_route_stats(app.db, [TOKYO_ONE_WAY, TOKYO_ROUND_TRIP])
+    refresh_route_stats(app.db, [TOKYO_ONE_WAY, TOKYO_ROUND_TRIP], app.scorer.seasons)
     stats = route_stats(app.db, [TOKYO_ONE_WAY, TOKYO_ROUND_TRIP])
     assert (stats[TOKYO_ONE_WAY].n, stats[TOKYO_ONE_WAY].min_price) == (1, 500.0)
     assert (stats[TOKYO_ROUND_TRIP].n, stats[TOKYO_ROUND_TRIP].min_price) == (2, 900.0)
@@ -82,7 +82,7 @@ def test_only_the_asked_routes_are_refreshed_and_old_prices_are_left_out(app):
     observe(app, 500.0)
     observe(app, 100.0, days_ago=HISTORY_DAYS + 1)
     observe(app, 450.0, origin="LAX")
-    refresh_route_stats(app.db, [TOKYO_ONE_WAY])
+    refresh_route_stats(app.db, [TOKYO_ONE_WAY], app.scorer.seasons)
     everything = route_stats(app.db, [TOKYO_ONE_WAY, ("LAX", "NRT", "ow")])
     assert list(everything) == [TOKYO_ONE_WAY]
     assert everything[TOKYO_ONE_WAY].min_price == 500.0
@@ -92,13 +92,13 @@ def test_the_cheapest_dates_of_a_horizon_do_not_lower_the_usual_price(app):
     observe(app, 500.0)
     cheapest_date = Quote("SAN", "NRT", "2099-04-01", "", 340.0, 0, "ZG", 700, "", "kiwi")
     ingest_quotes(app, [cheapest_date])
-    refresh_route_stats(app.db, [TOKYO_ONE_WAY])
+    refresh_route_stats(app.db, [TOKYO_ONE_WAY], app.scorer.seasons)
     stat = route_stats(app.db, [TOKYO_ONE_WAY])[TOKYO_ONE_WAY]
     assert (stat.n, stat.min_price) == (1, 500.0)
 
 
 def test_no_routes_means_no_statistics_and_no_query_error(app):
-    refresh_route_stats(app.db, [])
+    refresh_route_stats(app.db, [], app.scorer.seasons)
     assert route_stats(app.db, []) == {}
     assert app.scorer.expectations([]) == {}
 
@@ -108,7 +108,7 @@ def test_a_batch_is_scored_as_each_route_would_be_alone(app):
     for origin in ("SAN", "LAX"):
         for price in (700.0, 760.0, 820.0):
             observe(app, price, origin=origin)
-        refresh_route_stats(app.db, [(origin, "NRT", "ow")])
+        refresh_route_stats(app.db, [(origin, "NRT", "ow")], app.scorer.seasons)
     routes = [TOKYO_ONE_WAY, ("LAX", "NRT", "ow"), ("SEA", "CDG", "rt"), ("SAN", "KIX", "ow")]
     together = app.scorer.expectations(routes)
     for route in routes:

@@ -7,10 +7,10 @@ from flighty.analysis import audit
 from flighty.analysis.baseline import Score, refresh_route_stats, route_stats
 from flighty.analysis.deals import DealChange
 from flighty.app import App
-from flighty.clock import now
+from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.db import insert_into, named, upsert_into
 from flighty.db.rows import Fare, RouteStat
-from flighty.providers import HiddenCityQuote, Quote
+from flighty.providers import LIVE_SOURCE, HiddenCityQuote, Quote
 
 NEW_LOW_RATIO = 0.97
 MIN_PLAUSIBLE_PRICE = 5.0
@@ -32,11 +32,16 @@ STORE_OBSERVATION = insert_into(
         "cabin",
     ),
 )
-STORE_FARE = upsert_into(
+LIVE_PRICE_HOLDS_S = 6 * SECONDS_PER_HOUR
+UPSERT_FARE = upsert_into(
     Fare.TABLE,
     Fare.column_names(),
     key=("origin", "destination", "depart_date", "return_date"),
     kept=("first_seen",),
+)
+STORE_FARE = (
+    f"{UPSERT_FARE} WHERE fare.source != '{LIVE_SOURCE}' OR excluded.source = '{LIVE_SOURCE}' "
+    f"OR fare.state != 'live' OR excluded.last_seen - fare.last_seen > {LIVE_PRICE_HOLDS_S}"
 )
 SKIPLAG_KEY = ("origin", "hidden_destination", "ticketed_destination", "depart_date")
 STORE_SKIPLAG = upsert_into(
@@ -68,11 +73,11 @@ def ingest_quotes(app: App, quotes: list[Quote]) -> IngestReport:
         return IngestReport()
     routes = {quote.route for quote in cheapest}
     with app.db.transaction():
-        scores = _scores(app, cheapest, routes)
+        scores = app.scorer.score_quotes(cheapest)
         new_lows = _new_lows(cheapest, route_stats(app.db, routes))
         _store(app, cheapest, scores, now())
         deal_changes = _deal_changes(app, cheapest, scores)
-        refresh_route_stats(app.db, routes)
+        refresh_route_stats(app.db, routes, app.scorer.seasons)
     return IngestReport(len(cheapest), new_lows, deal_changes)
 
 
@@ -105,11 +110,6 @@ def _cheapest_per_key(quotes: Iterable[Quote]) -> list[Quote]:
         if current is None or quote.price < current.price:
             cheapest[quote.key] = quote
     return list(cheapest.values())
-
-
-def _scores(app: App, quotes: list[Quote], routes: set[Route]) -> list[Score]:
-    expectations = app.scorer.expectations(routes)
-    return [expectations[quote.route].score(quote.price) for quote in quotes]
 
 
 def _new_lows(quotes: list[Quote], stats: dict[Route, RouteStat]) -> int:

@@ -3,7 +3,7 @@ import math
 from flighty.analysis.deals import SELECT_DEAL
 from flighty.db.rows import Deal
 from flighty.providers import HiddenCityQuote, Quote
-from flighty.scan.ingest import ingest_hidden, ingest_quotes
+from flighty.scan.ingest import LIVE_PRICE_HOLDS_S, ingest_hidden, ingest_quotes
 
 
 def quote(
@@ -92,6 +92,30 @@ def test_a_cached_price_below_a_candidate_replaces_it(app):
     ingest_quotes(app, [quote(300.0, "2030-03-05", source="skiplagged")])
     (deal,) = app.db.select(Deal, SELECT_DEAL)
     assert (deal.price, deal.state) == (300.0, "candidate")
+
+
+def stored_price(app) -> tuple[float, str]:
+    return tuple(app.db.one("SELECT price, source FROM fare"))
+
+
+def test_a_cached_price_does_not_replace_a_fresh_live_one(app):
+    ingest_quotes(app, [quote(600.0)])
+    ingest_quotes(app, [quote(580.0, source="kiwi")])
+    assert stored_price(app) == (600.0, "google")
+    assert app.db.scalar("SELECT COUNT(*) FROM observation") == 2
+    ingest_quotes(app, [quote(610.0)])
+    assert stored_price(app) == (610.0, "google")
+
+
+def test_a_cached_price_replaces_a_live_one_that_is_hours_old_or_gone(app):
+    ingest_quotes(app, [quote(600.0)])
+    app.db.execute("UPDATE fare SET last_seen = last_seen - ?", (LIVE_PRICE_HOLDS_S + 60,))
+    ingest_quotes(app, [quote(580.0, source="kiwi")])
+    assert stored_price(app) == (580.0, "kiwi")
+    ingest_quotes(app, [quote(600.0)])
+    app.db.execute("UPDATE fare SET state = 'expired'")
+    ingest_quotes(app, [quote(590.0, source="kiwi")])
+    assert stored_price(app) == (590.0, "kiwi")
 
 
 def test_two_missed_verifications_expire_a_deal(app):
