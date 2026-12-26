@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from flighty.db import Database
+from flighty.travel_windows import parse_windows
 
 SettingValue = bool | int | float | str
 KIND_WORDING = {bool: "true or false", int: "a whole number", float: "a number", str: "text"}
@@ -23,6 +24,7 @@ DEFAULT_SETTINGS: dict[str, SettingValue] = {
     "trip.min_lead_days": 5,
     "trip.horizon_days": 330,
     "trip.max_stops": 2,
+    "travel.windows": "",
     "deal.z_threshold": -2.0,
     "deal.mistake_z": -3.5,
     "deal.mistake_ratio": 0.35,
@@ -71,6 +73,9 @@ DEFAULT_SETTINGS: dict[str, SettingValue] = {
     "tips.keywords": "Orange County, Southern California",
     "currency": "USD",
 }
+
+
+CHECKS = {"travel.windows": (parse_windows, "periods such as 2027-03-10 to 2027-03-25")}
 
 
 class InvalidSettingError(ValueError):
@@ -166,9 +171,11 @@ def fitted_to_defaults(changes: Mapping[str, Any]) -> dict[str, SettingValue]:
 def _fitted(key: str, value: Any) -> SettingValue:
     kind = type(DEFAULT_SETTINGS[key])
     is_switch_given_a_word = kind is bool and value not in (0, 1)
+    check, wording = CHECKS.get(key, (kind, KIND_WORDING[kind]))
     try:
         if is_switch_given_a_word:
             raise ValueError(value)
+        check(value)
         return kind(value)
-    except (TypeError, ValueError) as error:
-        raise InvalidSettingError(f"{key} needs {KIND_WORDING[kind]}") from error
+    except (AttributeError, TypeError, ValueError) as error:
+        raise InvalidSettingError(f"{key} needs {wording}") from error

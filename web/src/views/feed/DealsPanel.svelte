@@ -43,12 +43,24 @@
     { label: 'checked', value: (deal) => deal.verified_at ?? deal.created_at, numeric: true },
   ];
 
+  const DATE_OPTIONS: { value: boolean; label: string }[] = [
+    { value: true, label: 'my dates' },
+    { value: false, label: 'all dates' },
+  ];
+
   let stateFilter = $state<StateFilter>('active');
   let kindFilter = $state<KindFilter>('all');
+  let onlyMyDates = $state(true);
 
   const deals = createQuery<Deal[]>([], () => get('deals', { state: stateFilter }), 'dealPulse');
   const sort = createSort(Z_COLUMN);
-  const shown = $derived(sort.apply(deals.value.filter(matchesKind)));
+  const shown = $derived(sort.apply(deals.value.filter(matchesKind).filter(matchesDates)));
+
+  const hasOtherDates = $derived(deals.value.some((deal) => !deal.is_travel_time));
+
+  function matchesDates(deal: Deal): boolean {
+    return !onlyMyDates || deal.is_travel_time || deal.tier === 'mistake';
+  }
 
   function matchesKind(deal: Deal): boolean {
     return kindFilter === 'all' || deal.kind === kindFilter;
@@ -64,6 +76,10 @@
     <Choice label="deal state" options={STATE_OPTIONS} bind:selected={stateFilter} />
     <span class="divider"></span>
     <Choice label="trip kind" options={KIND_OPTIONS} bind:selected={kindFilter} />
+    {#if hasOtherDates}
+      <span class="divider"></span>
+      <Choice label="travel dates" options={DATE_OPTIONS} bind:selected={onlyMyDates} />
+    {/if}
   {/snippet}
   <table>
     <thead>

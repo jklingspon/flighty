@@ -93,6 +93,7 @@ export function deal(overrides: Partial<Deal> = {}): Deal {
     expiry_reason: '',
     expired_price: null,
     cheaper_nearby: null,
+    is_travel_time: true,
     ...overrides,
   };
 }

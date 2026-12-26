@@ -85,6 +85,7 @@ class Deal(FlightDetails, Ticket, DestinationPlace):
     alerted_price: float | None
     discord_message_id: str | None
     cheaper_nearby: CheaperNearby | None
+    is_travel_time: bool
 
 
 class Fare(FlightDetails, Ticket):

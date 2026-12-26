@@ -1,6 +1,7 @@
 const SECTION_TITLES: Record<string, string> = {
   scan: 'scanning',
   trip: 'trips searched',
+  travel: 'trips searched',
   deal: 'what counts as a deal',
   fare: 'fare ageing',
   alert: 'alerts',
@@ -24,6 +25,7 @@ export const SETTING_NOTES: Record<string, string> = {
   'trip.min_lead_days': 'earliest departure, days from today',
   'trip.horizon_days': 'latest departure, days from today',
   'trip.max_stops': 'most stops per direction',
+  'travel.windows': 'when you can travel, as 2027-03-10 to 2027-03-25 (blank is any time)',
   'deal.z_threshold': 'deal when the price is this many deviations below typical',
   'deal.mistake_z': 'mistake fare when at least this many deviations below',
   'deal.mistake_ratio': 'and at most this share of the typical price',

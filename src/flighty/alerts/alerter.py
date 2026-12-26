@@ -21,6 +21,7 @@ from flighty.geo import AirportIndex
 from flighty.links import booking_link, search_link
 from flighty.providers import Quote
 from flighty.scan import bookings
+from flighty.travel_windows import is_travel_time, parse_windows
 from flighty.trip import Trip
 
 if TYPE_CHECKING:
@@ -73,7 +74,9 @@ class Alerter:
     def announce_urgent(self, deal_id: int) -> None:
         """Posts a mistake fare or a very cheap deal to Discord and the phone, once per price."""
         deal = load_deal(self._db, deal_id)
-        if not deal or not self._is_urgent(deal) or not self._undercuts_recent_alerts(deal):
+        if not deal or not self._is_urgent(deal) or not self._is_travel_time(deal):
+            return
+        if not self._undercuts_recent_alerts(deal):
             return
         if not _repeats(deal.price, deal.alerted_price):
             self._send([deal])
@@ -246,7 +249,14 @@ class Alerter:
         )
 
     def _should_alert(self, deal: Deal) -> bool:
-        return not _repeats(deal.price, deal.alerted_price) and self._undercuts_recent_alerts(deal)
+        if _repeats(deal.price, deal.alerted_price) or not self._is_travel_time(deal):
+            return False
+        return self._undercuts_recent_alerts(deal)
+
+    def _is_travel_time(self, deal: Deal) -> bool:
+        """A mistake fare is worth a message on any date."""
+        windows = parse_windows(self._settings.get("travel.windows"))
+        return deal.tier == "mistake" or is_travel_time(deal.trip, windows)
 
     def _undercuts_recent_alerts(self, deal: Deal) -> bool:
         """False while a deal on nearby dates was announced lately at a similar price.

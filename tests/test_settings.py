@@ -98,3 +98,10 @@ def test_threads_reading_during_updates_end_on_the_last_value(app):
     written = {DEFAULT_SETTINGS["trip.horizon_days"], *range(1, WRITES + 1)}
     assert set(seen_while_writing) <= written
     assert seen_afterwards == [WRITES] * READERS
+
+
+def test_travel_windows_that_cannot_be_read_are_refused(app):
+    with pytest.raises(InvalidSettingError, match="needs periods such as"):
+        app.settings.update({"travel.windows": "in March"})
+    app.settings.update({"travel.windows": "2027-03-10 to 2027-03-25"})
+    assert app.settings.get("travel.windows") == "2027-03-10 to 2027-03-25"

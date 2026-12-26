@@ -11,6 +11,7 @@ from flighty.db import value_rows
 from flighty.db.rows import Deal
 from flighty.geo.groups import enabled_airports
 from flighty.links import booking_link
+from flighty.travel_windows import is_travel_time, parse_windows
 from flighty.trip import ONE_WAY, ROUND_TRIP, Trip
 
 DEALS_WITH_FLIGHT = (
@@ -68,16 +69,23 @@ NearbyFares = dict[tuple[str, str], list[HomeFare]]
 def deal_board(app: App, state: str, limit: int) -> list[schemas.Deal]:
     deals = app.db.select(DealWithFlight, DEALS_WITH_FLIGHT, (state, limit))
     nearby = _cheapest_from_home(app, deals)
-    return [_listed(app, deal, nearby) for deal in deals]
+    windows = parse_windows(app.settings.get("travel.windows"))
+    return [
+        _listed(app, deal, nearby, is_travel_time=is_travel_time(deal.trip, windows))
+        for deal in deals
+    ]
 
 
-def _listed(app: App, deal: DealWithFlight, nearby: NearbyFares) -> schemas.Deal:
+def _listed(
+    app: App, deal: DealWithFlight, nearby: NearbyFares, *, is_travel_time: bool
+) -> schemas.Deal:
     return shown(
         schemas.Deal,
         deal,
         ticket(app, deal.trip, deal.carrier, deal.link),
         destination_place(app, deal.destination),
         cheaper_nearby=_cheaper_nearby(app, deal, nearby),
+        is_travel_time=is_travel_time,
     )
 
 

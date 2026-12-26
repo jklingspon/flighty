@@ -511,6 +511,12 @@ Ordinary deals go to Discord in a digest every 60 minutes (`alert.digest_interva
 fares, deals at least 60% below the typical price (`alert.phone_percent_below`), price collapses,
 watch-rule matches, published deals and cheaper fares for booked trips are posted at once.
 
+`travel.windows` lists the periods you can travel in, for example `2027-03-10 to 2027-03-25,
+2027-06-01 to 2027-08-31`. A deal outside all of them is not announced, and the Feed leaves it out
+until you choose "all dates". A round trip has to start and end in one period, and a one-way has to
+leave in one. Mistake fares, price collapses, published deals and watch-rule matches are announced
+for any date.
+
 Mistake fares, deals below that threshold, collapses and published mistake fares also go to a phone
 through [ntfy](https://ntfy.sh). Subscribe to a topic name that is hard to guess in the ntfy app and
 store its address in `alert.ntfy_url`, for example `https://ntfy.sh/<topic>`. The messages are sent
@@ -543,6 +549,7 @@ All settings are edited in the Setup view or through `PUT /api/settings`.
 | `trip.min_lead_days` | 5 | Earliest departure, in days from today. |
 | `trip.horizon_days` | 330 | Latest departure, in days from today. |
 | `trip.max_stops` | 2 | Stop limit of every search. |
+| `travel.windows` | empty | Periods you can travel in. Empty means any time. |
 | `deal.z_threshold` | -2.0 | z at or below which a fare is a deal. |
 | `deal.mistake_z` | -3.5 | z at or below which a fare can be a mistake fare. |
 | `deal.mistake_ratio` | 0.35 | Highest share of the typical price for a mistake fare. |

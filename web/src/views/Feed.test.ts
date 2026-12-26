@@ -159,6 +159,22 @@ describe('deals pane', () => {
     expect(column(deals, ROUTE_COLUMN)).toHaveLength(DEALS.length);
   });
 
+  it('leaves out deals outside your travel dates, except mistake fares, until asked', async () => {
+    const otherDates = { is_travel_time: false };
+    const dealsAnyTime = [
+      deal({ id: 1, destination: 'NRT', z: -2.6 }),
+      deal({ id: 2, destination: 'HNL', z: -3.1, ...otherDates }),
+      deal({ id: 3, destination: 'LIS', z: -4.1, tier: 'mistake', ...otherDates }),
+    ];
+    fakeApi({ ...EMPTY_FEED, 'GET deals': () => dealsAnyTime });
+    render(Feed);
+    await screen.findByText('LAX > NRT');
+    const deals = pane('deals');
+    expect(column(deals, ROUTE_COLUMN)).toEqual(['LAX > LIS', 'LAX > NRT']);
+    await press(within(deals).getByRole('group', { name: 'travel dates' }), 'all dates');
+    expect(column(deals, ROUTE_COLUMN)).toHaveLength(dealsAnyTime.length);
+  });
+
   it('sorts by a column when its header is pressed, and reverses on the second press', async () => {
     const deals = await renderDeals();
     await press(deals, /^price/);

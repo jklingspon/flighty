@@ -343,6 +343,17 @@ def test_a_route_is_announced_again_once_its_cooldown_has_passed(app, outbox):
     assert app.alerter.flush_digest() == 1
 
 
+def test_deals_outside_the_travel_windows_stay_quiet_unless_they_are_mistakes(app, outbox):
+    app.settings.update({"travel.windows": "2031-01-01 to 2031-02-01"})
+    cheap = store_deal(app, price=100.0, expected=900.0)
+    app.alerter.announce_urgent(cheap)
+    assert app.alerter.flush_digest() == 0
+    assert outbox.messages == outbox.pushes == []
+    mistake = store_deal(app, destination="CDG", price=100.0, expected=900.0, tier="mistake")
+    app.alerter.announce_urgent(mistake)
+    assert len(outbox.messages) == len(outbox.pushes) == 1
+
+
 def test_an_announced_deal_returns_to_the_digest_after_a_clear_price_drop(app, outbox):
     deal_id = store_deal(app, price=330.0)
     app.alerter.flush_digest()

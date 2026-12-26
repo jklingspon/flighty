@@ -44,6 +44,7 @@ export type Deal = FlightDetails &
     expiry_reason: string;
     expired_price: number | null;
     cheaper_nearby: { origin: string; price: number; link: string } | null;
+    is_travel_time: boolean;
   };
 
 export type Fare = FlightDetails &
