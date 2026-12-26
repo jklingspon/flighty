@@ -542,7 +542,7 @@ All settings are edited in the Setup view or through `PUT /api/settings`.
 |---|---|---|
 | `scan.enabled` | true | Runs the scanner. |
 | `scan.min_interval_s` | 6.0 | Seconds between Google search requests. |
-| `scan.daily_budget` | 12000 | Google requests per local day. |
+| `scan.daily_budget` | 12000 | Google requests per local day. Priority 10 searches run even when it is spent. |
 | `scan.verify_budget_share` | 0.3 | Share of the budget reserved for confirming and re-checking fares. |
 | `scan.arm_max_age_h` | 96 | Hours after which an unvisited slice is forced to run. |
 | `trip.min_nights`, `trip.max_nights` | 1, 60 | Stay lengths that scans sample. |

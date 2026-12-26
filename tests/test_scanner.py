@@ -248,6 +248,15 @@ def test_the_google_lane_is_idle_once_the_daily_budget_is_spent(app, google):
     assert google.searches == []
 
 
+def test_the_check_of_a_tip_or_a_collapse_may_exceed_the_daily_budget(app, google):
+    app.settings.update({"scan.daily_budget": 0})
+    jobs.enqueue_search(app.db, TOKYO, jobs.TIP_PRIORITY, "sentinel:1")
+    scanner = Scanner(app)
+    assert scanner.google_step()
+    assert not scanner.google_step()
+    assert len(google.searches) == 1
+
+
 def test_the_google_lane_takes_its_pace_from_the_settings(app, google):
     app.settings.update({"scan.min_interval_s": 1.5})
     Scanner(app).google_step()

@@ -143,10 +143,10 @@ class Scanner:
     def google_step(self) -> bool:
         app = self._app
         app.throttles["google"].min_interval_s = app.settings.get("scan.min_interval_s")
-        if self._prober.budget_spent():
-            return False
         job = jobs.next_search_job(app.db)
         is_urgent = job is not None and job.is_urgent
+        if not is_urgent and self._prober.budget_spent():
+            return False
         if not is_urgent and verify_next_deal(app, self._prober):
             return True
         if job is None or (not is_urgent and self._is_arm_turn()):
