@@ -87,6 +87,8 @@ CREATE TABLE IF NOT EXISTS month_offset (
     kind TEXT NOT NULL,
     month TEXT NOT NULL,
     shift REAL NOT NULL,
+    measured REAL NOT NULL DEFAULT 0,
+    trips INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (place, kind, month)
 ) WITHOUT ROWID;
 

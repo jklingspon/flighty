@@ -15,10 +15,16 @@ from flighty.trip import KIND_SQL, ONE_WAY, ROUND_TRIP
 RECALL_ROWS_SHOWN = 40
 COLLAPSES_SHOWN = 30
 COLLAPSES_SHOWN_FOR_S = 7 * SECONDS_PER_DAY
+NEWEST_COLLAPSES = (
+    f"SELECT {SentinelHit.columns()} FROM (SELECT *, ROW_NUMBER() OVER "
+    "(PARTITION BY origin, destination, cabin, depart_date, return_date ORDER BY at DESC) "
+    "AS repeat FROM sentinel_hit WHERE at > ?) WHERE repeat = 1 ORDER BY at DESC LIMIT ?"
+)
 THROWAWAY_RATIO = 0.95
 MOST_UNDERPRICED = 1
 THROWAWAYS = (
-    f"SELECT {Fare.columns('rt')}, ow.price AS one_way_price FROM fare rt JOIN fare ow "
+    f"SELECT {Fare.columns('rt')}, ow.price AS one_way_price, "
+    "MIN(rt.last_seen, ow.last_seen) AS seen_at FROM fare rt JOIN fare ow "
     "ON ow.origin = rt.origin AND ow.destination = rt.destination "
     "AND ow.depart_date = rt.depart_date AND ow.return_date = '' "
     "WHERE rt.return_date != '' AND rt.state != 'expired' AND ow.state != 'expired' "
@@ -29,9 +35,10 @@ THROWAWAYS = (
 
 @dataclass(frozen=True)
 class ThrowawayFare(Fare):
-    """A round trip beside the one-way price of its outbound date."""
+    """A round trip beside the one-way price of its outbound date, seen when the older one was."""
 
     one_way_price: float
+    seen_at: int
 
 
 def radar_board(app: App, origins: list[str], kind: str) -> list[schemas.RadarFare]:
@@ -66,9 +73,7 @@ def throwaway_board(app: App, limit: int) -> list[schemas.Throwaway]:
 
 def collapse_board(app: App) -> schemas.CollapseSweep:
     hits = app.db.select(
-        SentinelHit,
-        f"SELECT {SentinelHit.columns()} FROM sentinel_hit WHERE at > ? ORDER BY at DESC LIMIT ?",
-        (now() - COLLAPSES_SHOWN_FOR_S, COLLAPSES_SHOWN),
+        SentinelHit, NEWEST_COLLAPSES, (now() - COLLAPSES_SHOWN_FOR_S, COLLAPSES_SHOWN)
     )
     cycle_age_s = sentinel.oldest_sweep_age_s(app.db, area_sweep.slots(app))
     return schemas.CollapseSweep(

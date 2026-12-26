@@ -16,6 +16,7 @@ from flighty.api.deal_board import deal_board
 from flighty.api.hidden_city import hidden_city_board, skiplag_board
 from flighty.api.other_gateways import gateway_board
 from flighty.api.route_detail import route_detail
+from flighty.api.seasons import season_board
 from flighty.api.status import overview_counts, system_status
 from flighty.api.watching import hunt_progress
 from flighty.config import SettingValue
@@ -77,6 +78,11 @@ def hunts(app: RunningApp) -> list[schemas.Hunt]:
 @router.get("/api/best-now")
 def best_now(app: RunningApp) -> list[schemas.GroupBest]:
     return best_now_board(app)
+
+
+@router.get("/api/seasons")
+def seasons(app: RunningApp, kind: str = ROUND_TRIP) -> list[schemas.GroupSeason]:
+    return season_board(app, kind)
 
 
 @router.get("/api/recall")

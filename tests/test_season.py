@@ -4,8 +4,10 @@ import pytest
 
 from flighty.analysis.baseline import refresh_route_stats
 from flighty.analysis.season import HIGHEST_OFFSET, LOWEST_OFFSET, Seasons, refit_month_offsets
+from flighty.api.seasons import season_board
 from flighty.clock import now
 from flighty.providers import Quote
+from stored import store_row
 
 TOKYO, OSAKA, PARIS = ("SAN", "NRT", "ow"), ("SAN", "KIX", "ow"), ("SAN", "CDG", "ow")
 WINTER, SUMMER = "2099-01-15", "2099-07-15"
@@ -83,3 +85,18 @@ def test_the_same_price_is_a_bargain_in_july_and_ordinary_in_january(app):
     assert january.z > -1
     assert july.z < -2
     assert july.expected > january.expected
+
+
+def test_each_group_shows_how_dear_its_months_are(app):
+    store_row(app, "watch_group", name="Japan", role="destination", spec="NRT, KIX")
+    store_row(app, "watch_group", name="France", role="destination", spec="CDG")
+    for month, price in (("01", 300.0), ("04", 600.0), ("07", 900.0)):
+        observe(app, "NRT", month, price)
+    fit(app)
+    (japan,) = season_board(app, "ow")
+    changes = {month.month: month.change for month in japan.months}
+    assert japan.group == "Japan"
+    assert changes["01"] == pytest.approx(-0.5, abs=0.05)
+    assert changes["07"] == pytest.approx(0.5, abs=0.05)
+    assert changes["10"] is None
+    assert season_board(app, "rt") == []

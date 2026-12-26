@@ -141,6 +141,14 @@ def test_collapses_of_the_last_week_are_listed_newest_first(app, client):
     assert tokyo["link"] == search_link(Trip("LAX", "NRT", "2099-03-01", "", "business"))
 
 
+def test_a_collapse_raised_again_is_listed_once_at_its_latest_time(app, client):
+    t_now = now()
+    raise_collapse(app, "NRT", t_now - SECONDS_PER_HOUR)
+    raise_collapse(app, "NRT", t_now - 60)
+    (hit,) = client.get("/api/collapses").json()["hits"]
+    assert hit["at"] == t_now - 60
+
+
 def test_the_sweep_has_no_age_until_every_slot_has_been_swept(app, client):
     app.settings.update({"sentinel.origins": "LAX"})
     store_row(app, "watch_group", name="Japan", role="destination", spec="NRT, KIX")

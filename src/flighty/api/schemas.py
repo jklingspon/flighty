@@ -113,6 +113,7 @@ class RadarFare(Fare, DestinationPlace):
 
 class Throwaway(StoredFare, DestinationPlace):
     one_way_price: float
+    seen_at: int
 
 
 class Collapse(Ticket, DestinationPlace):
@@ -202,6 +203,19 @@ class CompleteTrip(BaseModel):
 class GroupBest(BaseModel):
     group: str
     trips: list[CompleteTrip]
+
+
+class SeasonMonth(BaseModel):
+    """The change is the share by which prices differ from the yearly level."""
+
+    month: str
+    change: float | None
+    trips: int
+
+
+class GroupSeason(BaseModel):
+    group: str
+    months: list[SeasonMonth]
 
 
 class HiddenCity(BaseModel):
@@ -365,6 +379,7 @@ class Overview(BaseModel):
     daily_budget: int
     jobs_queued: int
     scan_enabled: bool
+    alerts_configured: bool
     now: int
 
 

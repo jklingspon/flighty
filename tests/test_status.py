@@ -75,7 +75,9 @@ def check_source(app, matched: int) -> None:
 def test_an_empty_database_counts_nothing(app, client):
     overview = client.get("/api/overview").json()
     counted = {
-        name: count for name, count in overview.items() if name not in ("now", "daily_budget")
+        name: count
+        for name, count in overview.items()
+        if name not in ("now", "daily_budget", "alerts_configured")
     }
     assert set(counted.values()) == {0, True}
     assert overview["scan_enabled"] is True
@@ -105,6 +107,13 @@ def test_the_overview_counts_deals_fares_and_the_probes_of_today(app, client):
     assert (overview["fares_live"], overview["jobs_queued"]) == (1, 1)
     assert (overview["probes_today"], overview["google_today"]) == (3, 2)
     assert (overview["scan_enabled"], overview["daily_budget"]) == (False, 50)
+
+
+@pytest.mark.parametrize("setting", ["alert.discord_webhook_url", "alert.ntfy_url"])
+def test_the_overview_says_whether_an_alert_can_reach_anyone(app, client, setting):
+    assert client.get("/api/overview").json()["alerts_configured"] is False
+    app.settings.update({setting: "https://example.com/hook"})
+    assert client.get("/api/overview").json()["alerts_configured"] is True
 
 
 def test_the_overview_does_not_count_the_observations_no_page_shows(client):

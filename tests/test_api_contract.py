@@ -67,6 +67,8 @@ CONTRACT = [
     (schemas.TripLeg, "TripLeg", set()),
     (schemas.CompleteTrip, "CompleteTrip", {"city"}),
     (schemas.GroupBest, "GroupBest", set()),
+    (schemas.SeasonMonth, "SeasonMonth", set()),
+    (schemas.GroupSeason, "GroupSeason", set()),
     (schemas.HiddenCityFare, "HiddenCityFare", {"carrier", "first_seen"}),
     (schemas.HiddenCityTrip, "HiddenCityTrip", {"carrier", "first_seen", "back_carrier"}),
     (schemas.HiddenCityBoard, "HiddenCityBoard", set()),

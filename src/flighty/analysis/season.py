@@ -62,18 +62,26 @@ def refit_month_offsets(db: Database, index: AirportIndex) -> int:
             by_destination[destination, kind, month].append(residual)
             by_country[index.get(destination).country_code, kind, month].append(residual)
     of_country = {
-        key: _shrunk(residuals, 0.0, COUNTRY_CREDIT) for key, residuals in by_country.items()
+        key: _offset(key, residuals, 0.0, COUNTRY_CREDIT) for key, residuals in by_country.items()
     }
-    of_destination = {
-        (destination, kind, month): _shrunk(
+    of_destination = [
+        _offset(
+            (destination, kind, month),
             residuals,
-            of_country[index.get(destination).country_code, kind, month],
+            of_country[index.get(destination).country_code, kind, month].shift,
             DESTINATION_CREDIT,
         )
         for (destination, kind, month), residuals in by_destination.items()
-    }
-    _replace_all(db, [*of_country.items(), *of_destination.items()])
-    return len(of_country) + len(of_destination)
+    ]
+    offsets = [*of_country.values(), *of_destination]
+    _replace_all(db, offsets)
+    return len(offsets)
+
+
+def _offset(key: PlaceMonth, residuals: list[float], center: float, credit: int) -> MonthOffset:
+    return MonthOffset(
+        *key, _shrunk(residuals, center, credit), median(residuals), trips=len(residuals)
+    )
 
 
 def _shrunk(residuals: list[float], center: float, credit: int) -> float:
@@ -86,8 +94,7 @@ def _shrunk(residuals: list[float], center: float, credit: int) -> float:
     return max(LOWEST_OFFSET, min(HIGHEST_OFFSET, offset))
 
 
-def _replace_all(db: Database, offsets: Iterable[tuple[PlaceMonth, float]]) -> None:
-    rows = [MonthOffset(*key, shift) for key, shift in offsets]
+def _replace_all(db: Database, offsets: Iterable[MonthOffset]) -> None:
     with db.transaction():
         db.execute("DELETE FROM month_offset")
-        db.executemany(STORE_OFFSET, [named(row) for row in rows])
+        db.executemany(STORE_OFFSET, [named(offset) for offset in offsets])

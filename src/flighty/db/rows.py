@@ -35,6 +35,10 @@ class Fare(TableRow):
     def trip(self) -> Trip:
         return Trip(self.origin, self.destination, self.depart_date, self.return_date, self.cabin)
 
+    @property
+    def route(self) -> tuple[str, str, str]:
+        return (self.origin, self.destination, self.trip.kind)
+
 
 @dataclass(frozen=True)
 class Deal(TableRow):
@@ -421,7 +425,10 @@ class FittedPrior(TableRow):
 
 @dataclass(frozen=True)
 class MonthOffset(TableRow):
-    """The place is an airport code or a two-letter country code."""
+    """How a month moves the log price of an airport or a two-letter country.
+
+    The shift is the bounded value that scoring uses, and measured is the plain median behind it.
+    """
 
     TABLE: ClassVar[str] = "month_offset"
 
@@ -429,6 +436,8 @@ class MonthOffset(TableRow):
     kind: str
     month: str
     shift: float
+    measured: float
+    trips: int
 
 
 @dataclass(frozen=True)

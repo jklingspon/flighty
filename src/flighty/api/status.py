@@ -52,8 +52,18 @@ def overview_counts(app: App) -> schemas.Overview:
         **dict(counts),
         daily_budget=app.settings.get("scan.daily_budget"),
         scan_enabled=app.settings.get("scan.enabled"),
+        alerts_configured=_has_alert_channel(app),
         now=now(),
     )
+
+
+def _has_alert_channel(app: App) -> bool:
+    channels = (
+        app.settings.get("alert.discord_webhook_url"),
+        app.settings.get("alert.ntfy_url"),
+        app.env.discord_webhook_url,
+    )
+    return any(channels)
 
 
 def system_status(app: App, arm_count: int) -> schemas.SystemData:
