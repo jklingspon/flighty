@@ -1,11 +1,13 @@
 """Compares published deals with flighty's own detections to measure what it misses."""
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 
 from flighty.clock import SECONDS_PER_DAY, now
 from flighty.db import Database
 from flighty.db.rows import RecallCause, StoredTip
+from flighty.trip import ONE_WAY, ROUND_TRIP
 
 WINDOW_DAYS = 30
 EARLIER_S = 3 * SECONDS_PER_DAY
@@ -13,9 +15,18 @@ LATER_S = 2 * SECONDS_PER_DAY
 FOUND_FIRST = "found first"
 FOUND_AFTER = "found after the post"
 MISSED = "missed"
+PRICE_SLACK = 1.25
+TRIP_WORDING = {
+    ROUND_TRIP: re.compile(r"(?i:round.?trip)|\bRT\b"),
+    ONE_WAY: re.compile(r"(?i:one.?way)|\bOW\b"),
+}
 DETECTIONS_SINCE = (
-    "SELECT destination, created_at AS at FROM deal WHERE created_at >= :since "
-    "UNION ALL SELECT destination, at FROM sentinel_hit WHERE at >= :since"
+    "SELECT destination, kind, price, created_at AS at FROM deal "
+    "WHERE created_at >= :since AND verified_at IS NOT NULL "
+    f"UNION ALL SELECT destination, '{ONE_WAY}', confirmed_one_way, at FROM sentinel_hit "
+    "WHERE at >= :since AND confirmed_one_way IS NOT NULL "
+    f"UNION ALL SELECT destination, '{ROUND_TRIP}', confirmed_round_trip, at FROM sentinel_hit "
+    "WHERE at >= :since AND confirmed_round_trip IS NOT NULL"
 )
 CAUSES_SINCE = (
     f"SELECT {RecallCause.columns()} FROM recall_cause "
@@ -25,8 +36,19 @@ CAUSES_SINCE = (
 
 @dataclass(frozen=True)
 class Detection:
+    """A fare that flighty found and a live search confirmed."""
+
     destination: str
+    kind: str
+    price: float
     at: int
+
+    def answers(self, tip: StoredTip) -> bool:
+        is_in_time = tip.published_at - EARLIER_S <= self.at <= tip.published_at + LATER_S
+        is_same_place = self.destination in tip.destinations.split(",")
+        is_same_kind = self.kind == (trip_type(tip.title) or self.kind)
+        is_as_cheap = tip.price is None or self.price <= tip.price * PRICE_SLACK
+        return is_in_time and is_same_place and is_same_kind and is_as_cheap
 
 
 @dataclass(frozen=True)
@@ -70,6 +92,12 @@ def judgements(db: Database, days: int = WINDOW_DAYS) -> list[Judgement]:
     )
     detections = _detections_around(db, tips)
     return [Judgement(tip, _first_detection(tip, detections)) for tip in tips]
+
+
+def trip_type(title: str) -> str:
+    """The trip type a title names, or nothing when it names none or both."""
+    named_kinds = [kind for kind, wording in TRIP_WORDING.items() if wording.search(title)]
+    return named_kinds[0] if len(named_kinds) == 1 else ""
 
 
 def recall_rows(db: Database, days: int = WINDOW_DAYS) -> list[RecallRow]:
@@ -120,11 +148,4 @@ def _row(judgement: Judgement, cause: RecallCause | None) -> RecallRow:
 
 
 def _first_detection(tip: StoredTip, detections: list[Detection]) -> int | None:
-    destinations = tip.destinations.split(",")
-    earliest, latest = tip.published_at - EARLIER_S, tip.published_at + LATER_S
-    moments = [
-        detection.at
-        for detection in detections
-        if detection.destination in destinations and earliest <= detection.at <= latest
-    ]
-    return min(moments, default=None)
+    return min((found.at for found in detections if found.answers(tip)), default=None)

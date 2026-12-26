@@ -99,6 +99,7 @@ def raise_collapse(app, t_raised: int) -> None:
         depart_date="2099-03-01",
         price=100.0,
         usual=900.0,
+        confirmed_round_trip=250.0,
         reason="test",
     )
 

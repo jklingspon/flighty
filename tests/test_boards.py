@@ -36,6 +36,7 @@ def raise_collapse(app, destination: str, t_raised: int) -> None:
         depart_date="2099-03-01",
         price=900.0,
         usual=3200.0,
+        confirmed_one_way=900.0,
         reason="half the usual price",
     )
 
@@ -56,7 +57,7 @@ def test_the_radar_shows_the_most_underpriced_round_trip_to_each_destination(app
     assert routes(found) == [("LAX", "NRT"), ("SAN", "CDG")]
     assert (tokyo["city"], tokyo["country"], tokyo["continent"]) == ("Tokyo", "Japan", "AS")
     assert (tokyo["nights"], tokyo["airline"], tokyo["bag_fee"]) == (7, "Spirit Airlines", 110)
-    assert tokyo["link"] == search_link(Trip("LAX", "NRT", "2099-03-01", BACK), "USD")
+    assert tokyo["link"] == search_link(Trip("LAX", "NRT", "2099-03-01", BACK))
     assert paris["link"] == STORED_LINK
 
 
@@ -136,8 +137,8 @@ def test_collapses_of_the_last_week_are_listed_newest_first(app, client):
     assert (paris["destination"], tokyo["destination"]) == ("CDG", "NRT")
     assert (tokyo["city"], tokyo["cabin"], tokyo["return_date"]) == ("Tokyo", "business", "")
     assert (tokyo["price"], tokyo["usual"], tokyo["nights"]) == (900.0, 3200.0, None)
-    assert tokyo["confirmed_one_way"] is None
-    assert tokyo["link"] == search_link(Trip("LAX", "NRT", "2099-03-01", "", "business"), "USD")
+    assert tokyo["confirmed_one_way"] == 900.0
+    assert tokyo["link"] == search_link(Trip("LAX", "NRT", "2099-03-01", "", "business"))
 
 
 def test_the_sweep_has_no_age_until_every_slot_has_been_swept(app, client):

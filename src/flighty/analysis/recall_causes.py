@@ -4,11 +4,17 @@ The probe log shows which sweep slot or scan arm last priced the place before th
 observations show whether a fare was seen and passed over.
 """
 
-import re
 from dataclasses import dataclass
 from operator import attrgetter
 
-from flighty.analysis.recall import EARLIER_S, FOUND_FIRST, LATER_S, Judgement, judgements
+from flighty.analysis.recall import (
+    EARLIER_S,
+    FOUND_FIRST,
+    LATER_S,
+    Judgement,
+    judgements,
+    trip_type,
+)
 from flighty.app import App
 from flighty.bags import CARRY_ON_FEE_SQL
 from flighty.clock import now
@@ -17,7 +23,7 @@ from flighty.db.rows import RecallCause, StoredTip
 from flighty.geo import CONTINENT_NAMES
 from flighty.geo.groups import ANYWHERE, enabled_airports
 from flighty.providers import ECONOMY, area_label, probed_shape
-from flighty.trip import KIND_SQL, ONE_WAY, ROUND_TRIP, kind_of
+from flighty.trip import KIND_SQL, kind_of
 
 BEFORE_THE_LOG = "posted before the probe log begins"
 SEEN_NOT_A_DEAL = "seen, scored as not a deal"
@@ -27,10 +33,6 @@ SLOT_NEVER_RAN = "no covering slot had run"
 SENTINEL = "sentinel"
 PRICE_SLACK = 0.15
 MONTH_CHARS = 7
-TRIP_WORDING = {
-    ROUND_TRIP: re.compile(r"(?i:round.?trip)|\bRT\b"),
-    ONE_WAY: re.compile(r"(?i:one.?way)|\bOW\b"),
-}
 STORE_CAUSE = upsert_into(RecallCause.TABLE, RecallCause.column_names(), key=("tip_id",))
 SWEEPS_UNTIL = (
     "SELECT at, provider, purpose, label FROM probe_log "
@@ -105,11 +107,6 @@ def record_causes(app: App) -> int:
     causes = [_cause(app, case, sweeps, t_log_start) for case in cases]
     app.db.executemany(STORE_CAUSE, [named(cause) for cause in causes])
     return len(causes)
-
-
-def trip_type(title: str) -> str:
-    named_kinds = [kind for kind, wording in TRIP_WORDING.items() if wording.search(title)]
-    return named_kinds[0] if len(named_kinds) == 1 else ""
 
 
 def _open_cases(db: Database) -> list[Judgement]:
