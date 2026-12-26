@@ -269,6 +269,13 @@ A fare is scored against the lowest typical price for the same destination among
 airports that have prices of their own. A fare from a small airport is therefore judged against the
 cheapest airport nearby.
 
+The typical price then moves with the month of departure. Once an hour flighty compares the prices
+of each destination in each month with the median of its route and stores the difference as an
+offset. A destination with few prices leans on the offset of its country. An offset raises the
+typical price by up to 65% and lowers it by at most 14%, because a sale that covers a whole month
+would otherwise pass for the normal price of that month. On 2026-12-25 the offsets lowered the mean
+error of the log price from 0.176 to 0.152 on 16,838 trips that were left out of the fit.
+
 The z-score of a fare is the distance of its log price from the log typical price, in deviations.
 The deviation is the median absolute deviation of the route's log prices, scaled to a standard
 deviation. A few outliers barely move it.
@@ -279,10 +286,12 @@ deviation. A few outliers barely move it.
 | mistake | z at or below -3.5 (`deal.mistake_z`) and a price at most 35% of typical (`deal.mistake_ratio`) |
 
 A live deal is re-checked on a schedule that starts at 30 minutes (15 for a mistake fare) and
-doubles up to 12 hours while the fare holds. The check uses the typical price of the day the deal was
-opened, because the deal's own sightings lower the current one. A deal expires when two checks in a
-row find no such fare or the price has returned to normal. The Discord message is then edited to say
-so. A cheaper price from a cached source changes a live deal only after a live search has found it.
+doubles up to 12 hours while the fare holds. The check uses the typical price of the day the deal
+was opened, because the deal's own sightings lower the current one. A deal expires when two checks
+in a row find no such fare or the price has returned to normal. The Discord message is then edited
+to say so. A cheaper price from a cached source changes a live deal only after a live search has
+found it. For 6 hours after a Google search, a price from another source does not replace the stored
+one.
 
 A new deal queues searches on the dates around it, on the same destination from the other origins,
 and on other airports in the same country, because airline sales span many routes.
