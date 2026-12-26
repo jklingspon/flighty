@@ -123,8 +123,9 @@ def _apply_watch_rules(app: App, quotes: list[Quote]) -> None:
     app.alerter.announce_rule_matches(matches)
     for match in matches:
         app.events.publish("deal", {"rule": match.rule.name})
+    max_stops = app.settings.get("trip.max_stops")
     for quote in rules.unconfirmed_matches(watch_rules, quotes):
-        _check_live(app, quote)
+        jobs.enqueue_match_check(app.db, quote.trip, max_stops)
 
 
 def _check_live(app: App, quote: Quote) -> None:

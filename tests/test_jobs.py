@@ -16,7 +16,7 @@ DEPART = "2099-03-10"
 TOKYO = SearchRequest(("SAN",), ("NRT",), DEPART)
 OSAKA = SearchRequest(("SAN",), ("KIX",), DEPART)
 PARIS = SearchRequest(("SAN",), ("CDG",), DEPART)
-SWEEP_DEPARTURES = 18
+SWEEP_DEPARTURES = 33
 LOCAL_TIP = Tip("feed", "title", "link", 0, None, "SAN", ("NRT", "KIX"), id=5)
 
 
@@ -155,7 +155,7 @@ def test_days_that_have_passed_are_left_out_of_the_neighbours_of_a_deal(app):
     assert min(request.depart_date for request in requests) == days_from_today(1).isoformat()
 
 
-def test_a_route_sweep_prices_one_ways_and_each_trip_length_across_half_a_year(app):
+def test_a_route_sweep_prices_one_ways_and_each_trip_length_across_the_horizon(app):
     assert jobs.enqueue_route_sweep(app.db, app.settings, "SAN", "NRT") == SWEEP_DEPARTURES * 5
     requests = queued_requests(app, jobs.sweep_tag("SAN", "NRT"))
     one_ways = [request for request in requests if not request.return_date]

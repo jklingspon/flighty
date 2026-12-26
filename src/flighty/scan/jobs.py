@@ -8,7 +8,14 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 from flighty.analysis.audit import AuditedFare
-from flighty.clock import SECONDS_PER_MINUTE, date_pair, days_from_today, now, today
+from flighty.clock import (
+    SECONDS_PER_HOUR,
+    SECONDS_PER_MINUTE,
+    date_pair,
+    days_from_today,
+    now,
+    today,
+)
 from flighty.config import Settings
 from flighty.db import Database, insert_into, named
 from flighty.db.rows import Deal
@@ -25,13 +32,14 @@ NEIGHBOR_DAY_OFFSETS = (-3, -2, -1, 1, 2, 3)
 NEIGHBOR_PRIORITY = 5.0
 SWEEP_PRIORITY = 8.0
 SWEEP_STEP_DAYS = 10
-SWEEP_HORIZON_DAYS = 180
 SWEEP_EXTRA_LEAD_DAYS = 2
 FOLLOW_UP_PRIORITY = 2.0
 FOLLOW_UP_TAG_PREFIX = "follow:"
 AUDIT_PRIORITY = 6.0
 AUDIT_TAG_PREFIX = "audit:"
 CHECK_PRIORITY = 9.0
+MATCH_TAG_PREFIX = "match:"
+MATCH_CHECK_HOLDS_S = 12 * SECONDS_PER_HOUR
 ONE_WAY_MATCH_PRIORITY = 1.5
 SALE_PRIORITY = 4.0
 TIP_PRIORITY = 10.0
@@ -197,8 +205,9 @@ def enqueue_neighbors(db: Database, deal: Deal, max_stops: int) -> int:
 
 def enqueue_route_sweep(db: Database, settings: Settings, origin: str, destination: str) -> int:
     first = days_from_today(settings.get("trip.min_lead_days") + SWEEP_EXTRA_LEAD_DAYS)
+    horizon_days = settings.get("trip.horizon_days") - settings.get("trip.min_lead_days")
     departures = [
-        first + timedelta(days=offset) for offset in range(0, SWEEP_HORIZON_DAYS, SWEEP_STEP_DAYS)
+        first + timedelta(days=offset) for offset in range(0, horizon_days, SWEEP_STEP_DAYS)
     ]
     lengths = sweep_lengths(settings)
     date_pairs = [date_pair(depart, None) for depart in departures]
@@ -226,6 +235,16 @@ def enqueue_fare_check(db: Database, trip: Trip, max_stops: int) -> int:
     """A search the user asked for on one stored fare. Returns how many were queued."""
     tag = f"check:{trip.origin}-{trip.destination}"
     if is_queued(db, tag):
+        return 0
+    enqueue_search(db, _single_route_request(trip, max_stops), CHECK_PRIORITY, tag)
+    return 1
+
+
+def enqueue_match_check(db: Database, trip: Trip, max_stops: int) -> int:
+    """A live search for a cached fare that a watch rule wants, at most twice a day per trip."""
+    dates = f"{trip.depart_date}/{trip.return_date}"
+    tag = f"{MATCH_TAG_PREFIX}{trip.origin}-{trip.destination}:{dates}"
+    if was_queued_since(db, tag, now() - MATCH_CHECK_HOLDS_S):
         return 0
     enqueue_search(db, _single_route_request(trip, max_stops), CHECK_PRIORITY, tag)
     return 1

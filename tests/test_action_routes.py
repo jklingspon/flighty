@@ -9,7 +9,7 @@ from flighty.chain.solver import MAX_STOPS
 from flighty.clock import nights_between
 from stored import queued_searches, store_fare
 
-SWEEP_DEPARTURES = 18
+SWEEP_DEPARTURES = 33
 LINES_READ_AT_MOST = 200
 TOKYO_STOP = {"spec": "Tokyo", "min_nights": 3, "max_nights": 4}
 CHAIN = {"home": "SAN", "stops": [TOKYO_STOP], "start": "2099-03-01", "end": "2099-03-03"}
@@ -45,12 +45,17 @@ def first_event(lines) -> dict:
 
 
 def test_settings_are_stored_as_the_type_of_their_default(client):
-    changes = {"trip.max_stops": "1", "scan.enabled": 0, "deal.min_price": 20, "currency": "EUR"}
+    changes = {
+        "trip.max_stops": "1",
+        "scan.enabled": 0,
+        "deal.min_price": 20,
+        "tips.keywords": "LA",
+    }
     stored = client.put("/api/settings", json=changes).json()
     assert stored["trip.max_stops"] == 1
     assert stored["scan.enabled"] is False
     assert stored["deal.min_price"] == 20.0
-    assert stored["currency"] == "EUR"
+    assert stored["tips.keywords"] == "LA"
     assert stored["trip.max_nights"] == 60
     assert client.get("/api/settings").json() == stored
 
@@ -271,6 +276,8 @@ def test_a_setting_of_the_wrong_kind_is_refused_with_the_whole_update(client, ch
     assert client.get("/api/settings").json()["trip.max_nights"] == 60
 
 
-@pytest.mark.parametrize("body", [["trip.max_stops"], {"trip.max_stops": [1]}, {"currency": None}])
+@pytest.mark.parametrize(
+    "body", [["trip.max_stops"], {"trip.max_stops": [1]}, {"tips.keywords": None}]
+)
 def test_settings_that_are_no_plain_values_by_key_are_unprocessable(client, body):
     assert client.put("/api/settings", json=body).status_code == 422

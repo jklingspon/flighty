@@ -5,6 +5,7 @@ from flighty.analysis.deals import SELECT_DEAL
 from flighty.db.rows import Deal
 from flighty.providers import HiddenCityQuote, Quote
 from flighty.scan.ingest import LIVE_PRICE_HOLDS_S, ingest_hidden, ingest_quotes
+from stored import store_row
 
 
 def quote(
@@ -191,3 +192,10 @@ def test_hidden_city_needs_a_real_saving(app):
     worthwhile = HiddenCityQuote("SAN", "SEA", "PDX", "2030-03-01", 60.0, 100.0, "AS", "")
     marginal = HiddenCityQuote("SAN", "SEA", "PDX", "2030-03-02", 95.0, 100.0, "AS", "")
     assert ingest_hidden(app, [worthwhile, marginal]) == 1
+
+
+def test_a_flight_between_two_foreign_stops_is_stored_and_is_no_deal(app):
+    store_row(app, "watch_group", name="Home", role="origin", spec="LAX")
+    ingest_quotes(app, [quote(40.0)])
+    assert app.db.scalar("SELECT COUNT(*) FROM fare") == 1
+    assert app.db.scalar("SELECT COUNT(*) FROM deal") == 0

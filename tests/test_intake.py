@@ -177,7 +177,8 @@ def test_a_cached_fare_under_the_ceiling_of_a_watch_rule_is_checked_live_first(a
     app.db.execute(ADD_RULE, ("Tokyo", "SAN", "NRT", 450.0))
     inbox = app.events.subscribe()
     intake.absorb(app, found(quote(420.0, source=CACHED)))
-    assert queued_tags(app) == ["check:SAN-NRT"]
+    intake.absorb(app, found(quote(420.0, source=CACHED)))
+    assert queued_tags(app) == [f"match:SAN-NRT:{quote(420.0).depart_date}/"]
     assert app.db.scalar("SELECT COUNT(*) FROM rule_match") == 0
     assert published(inbox) == []
 

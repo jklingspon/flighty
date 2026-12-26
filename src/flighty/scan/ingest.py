@@ -11,6 +11,7 @@ from flighty.bags import price_with_bag
 from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.db import insert_into, named, upsert_into
 from flighty.db.rows import Deal, Fare, RouteStat
+from flighty.geo.groups import enabled_airports
 from flighty.providers import LIVE_SOURCE, HiddenCityQuote, Quote
 
 NEW_LOW_RATIO = 0.97
@@ -163,7 +164,11 @@ def _live_fare(quote: Quote, score: Score, seen_at: int) -> Fare:
 
 
 def _deal_changes(app: App, quotes: list[Quote], scores: list[Score]) -> list[DealChange]:
+    """Only a fare from home can be a deal. A chain search also prices flights between stops."""
+    home = enabled_airports(app.db, app.index, "origin")
     considered = [
-        app.deals.consider(quote, score) for quote, score in zip(quotes, scores, strict=True)
+        app.deals.consider(quote, score)
+        for quote, score in zip(quotes, scores, strict=True)
+        if not home or quote.origin in home
     ]
     return [change for change in considered if change]
