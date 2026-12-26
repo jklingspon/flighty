@@ -11,6 +11,7 @@ from typing import Any
 from flighty.db import Database
 from flighty.travel_windows import parse_windows
 
+CURRENCY = "USD"
 SettingValue = bool | int | float | str
 KIND_WORDING = {bool: "true or false", int: "a whole number", float: "a number", str: "text"}
 DEFAULT_SETTINGS: dict[str, SettingValue] = {
@@ -71,7 +72,6 @@ DEFAULT_SETTINGS: dict[str, SettingValue] = {
         "&hl=en-US&gl=US&ceid=US:en"
     ),
     "tips.keywords": "Orange County, Southern California",
-    "currency": "USD",
 }
 
 

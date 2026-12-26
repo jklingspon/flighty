@@ -82,7 +82,7 @@ def test_a_fare_with_a_stored_link_opens_its_flights(app, client):
 def test_a_fare_without_a_stored_link_opens_a_search(app, client):
     ingest_quotes(app, [fare("LAX", 520.0, "2099-03-02")])
     (found,) = client.get("/api/route?origin=LAX&destination=NRT").json()["one_ways"]
-    assert found["link"] == search_link(Trip("LAX", "NRT", "2099-03-02"), "USD")
+    assert found["link"] == search_link(Trip("LAX", "NRT", "2099-03-02"))
     assert "q=" not in found["link"]
 
 
@@ -156,7 +156,7 @@ def test_an_expired_deal_whose_fare_is_gone_still_shows_its_flight(app, client):
     app.db.execute("DELETE FROM fare WHERE depart_date = '2099-03-01'")
     (deal,) = client.get("/api/deals?state=expired").json()
     assert (deal["duration_min"], deal["t_depart"], deal["flight_numbers"]) == (800, "08:15", "NK1")
-    assert deal["link"] == search_link(Trip("SAN", "NRT", "2099-03-01"), "USD")
+    assert deal["link"] == search_link(Trip("SAN", "NRT", "2099-03-01"))
     assert client.get("/api/deals?state=active").json() == []
 
 

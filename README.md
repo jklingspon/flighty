@@ -242,7 +242,7 @@ Explore also refuses with error 9 (FAILED_PRECONDITION), which comes in long run
 one run lasted 12 hours and ended when the process was restarted. flighty treats error 9 as a
 block, so during such a run it asks about once an hour.
 
-Prices are base fares for one adult in the `currency` setting. A round-trip price is stored only
+Prices are base fares for one adult in US dollars. A round-trip price is stored only
 when a round-trip search for that exact date pair returned it. Departure times and flight numbers
 are stored for fares that came from a Google search or from Kiwi. A round-trip fare carries them for the
 outbound flight only.
@@ -361,7 +361,7 @@ minutes, or for as long as it asks, and the pause doubles up to 6 hours while th
 Each title is split into a departure and an arrival. "ERROR FARE: Paris, France to Los Angeles, USA
 for only €198" is a fare from Paris, so it raises no alert for an owner in Los Angeles. Cities are
 recognised with or without accents, by airport code (LAX-NRT) and by city code (TYO). A named city
-counts before its country. A price is stored when it is in the currency of the `currency` setting. A
+counts before its country. A price is stored when it is in US dollars. A
 second post of the same route at the same price within 3 days raises no second alert.
 
 An alert is sent for a deal from one of your origins, and for a mistake fare from anywhere to one of
@@ -378,9 +378,12 @@ named one of your origins and one of your destinations, with one of three outcom
 
 | Outcome | Meaning |
 |---|---|
-| found first | flighty had a deal or a collapse for the destination before the post. |
+| found first | flighty had a confirmed fare to the destination before the post. |
 | found after the post | flighty found one later. The delay is shown. |
-| missed | Nothing was detected within 2 days of the post. |
+| missed | Nothing was confirmed within 2 days of the post. |
+
+A deal or a collapse counts when a live search confirmed it, its trip type is the one the post
+names, and it costs at most 25% more than the published price.
 
 Each deal that was found late or missed carries a cause. The cause names the sweep slot that
 would have covered the trip, how long before the post that slot last ran, and the price and score
@@ -389,18 +392,22 @@ when the fare was seen and judged to be no deal.
 ## WATCH RULES
 
 A watch rule names origins, destinations, a trip type, an optional departure window, a range of
-nights, a price ceiling and a stop limit. Any confirmed fare that fits is listed under watched
+nights, a price ceiling and a stop limit. The `limits` column of the Setup view opens the optional
+limits of a rule. They are the latest return, the weekdays and hours of departure, the longest
+flight, airlines to leave out, and whether the ceiling includes a carry-on bag. A limit whose
+detail is unknown for a fare is taken as met. Any confirmed fare that fits is listed under watched
 trips and alerted, deal or no deal. Each destination, trip type and departure month of a rule is
 alerted on its own, and alerted again only when a fare beats the best price announced for it by 3%.
 
 ### Hunts
 
 Each enabled rule runs a hunt, which is a set of searches reserved for that trip. The first rounds
-cover one departure per week across the rule's dates, each with a short, a middle and a long stay.
+cover every fifth day of the rule's dates, each with stays of 4, 7, 10, 14 and 21 nights where the
+rule allows them. A rule for certain weekdays searches every such day.
 Each search sends up to 7 origin and 7 destination airports at once and stores the cheapest price
 for the date pair. Later rounds search the days and stay lengths next to the 3 cheapest date
-pairs. When nothing new is left, the oldest pairs are searched again after 24 hours. A round is 12
-searches (`hunt.searches_per_round`).
+pairs. When nothing new is left, the 40 cheapest pairs are searched again after 24 hours and the
+others after a week. A round is 12 searches (`hunt.searches_per_round`).
 
 ### Split tickets
 
@@ -580,7 +587,6 @@ All settings are edited in the Setup view or through `PUT /api/settings`.
 | `tips.enabled` | true | Reads published deals. |
 | `tips.feeds`, `tips.pages`, `tips.bluesky`, `tips.news_feeds` | see `config.py` | Sources of published deals. |
 | `tips.keywords` | Orange County, Southern California | Extra phrases that mark a post as local. |
-| `currency` | USD | Currency of every price. |
 
 `sentinel.origins`, `tips.keywords` and the seeded groups describe Southern California and need
 changing elsewhere.
@@ -658,6 +664,7 @@ variable `FLIGHTY_API` points it at a running flighty.
   settings and queue searches.
 - The Google and Skiplagged sources are read through undocumented endpoints. They can break
   without notice.
+- All prices are in US dollars.
 - A price is a snapshot. A fare can be gone when an alert arrives, and the price at checkout can
   differ.
 - Typical prices, carry-on fees, collapse floors and the timing model are estimates. The carry-on

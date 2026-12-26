@@ -71,7 +71,7 @@ def test_a_hunt_counts_every_searched_date_pair_and_shows_the_cheapest_four(app,
         3,
         "Tokyo",
     )
-    assert cheapest["link"] == search_link(Trip("LAX", "NRT", "2099-03-05", BACK), "USD")
+    assert cheapest["link"] == search_link(Trip("LAX", "NRT", "2099-03-05", BACK))
     assert len(hunt["cheapest"]) == CELLS_SHOWN
 
 

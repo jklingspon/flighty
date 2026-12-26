@@ -229,11 +229,11 @@ def test_explore_quotes_the_priced_destinations_one_way(monkeypatch):
 
 def test_explore_is_asked_for_the_region_the_stops_and_the_locale(monkeypatch):
     sent = answer_explore(monkeypatch, [])
-    GoogleFlights("EUR").explore(ExploreRequest("SAN", "AS", DAY, max_stops=0))
+    GoogleFlights().explore(ExploreRequest("SAN", "AS", DAY, max_stops=0))
     (filters,) = sent
     assert (filters.origin, filters.trip_type) == (Airport.SAN, TripType.ONE_WAY)
     assert (filters.destination, filters.stops) == (google_module.REGIONS["AS"], MaxStops.NON_STOP)
-    assert GoogleFlights("EUR")._locale() == {"currency": "EUR", "language": "en", "country": "US"}
+    assert GoogleFlights()._locale() == {"currency": "USD", "language": "en", "country": "US"}
 
 
 def test_explore_from_an_origin_unknown_to_google_is_not_sent(monkeypatch):

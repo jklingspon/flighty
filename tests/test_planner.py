@@ -59,7 +59,7 @@ def test_the_cheapest_stored_one_ways_make_the_itinerary(app):
     assert flown(out) == ("SAN", "NRT", "2099-03-01", 400.0)
     assert flown(home) == ("NRT", "SAN", "2099-03-05", 250.0)
     assert (out.airline, out.link) == ("Lufthansa", STORED_LINK)
-    assert home.link == search_link(Trip("NRT", "SAN", "2099-03-05"), "USD")
+    assert home.link == search_link(Trip("NRT", "SAN", "2099-03-05"))
     assert solution.coverage == Coverage(known=4, needed=20)
 
 

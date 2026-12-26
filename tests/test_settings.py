@@ -30,7 +30,7 @@ def test_a_setting_never_changed_has_its_default(app):
 
 
 def test_settings_are_read_from_the_database_once(app):
-    app.settings.get("currency")
+    app.settings.get("trip.max_stops")
     assert statements_run_by(app, partial(read_many_settings, app)) == []
 
 
@@ -42,10 +42,10 @@ def test_an_update_is_seen_by_the_next_read(app):
 
 
 def test_a_value_is_stored_with_the_type_of_its_default(app):
-    app.settings.update({"trip.max_stops": "2", "scan.enabled": 0, "currency": 978})
+    app.settings.update({"trip.max_stops": "2", "scan.enabled": 0, "tips.keywords": 978})
     assert app.settings.get("trip.max_stops") == 2
     assert app.settings.get("scan.enabled") is False
-    assert app.settings.get("currency") == "978"
+    assert app.settings.get("tips.keywords") == "978"
 
 
 def test_an_unknown_key_is_refused_and_nothing_of_the_update_is_stored(app):
@@ -56,8 +56,8 @@ def test_an_unknown_key_is_refused_and_nothing_of_the_update_is_stored(app):
 
 def test_the_returned_copy_can_be_changed_without_changing_the_settings(app):
     copy = app.settings.all()
-    copy["currency"] = "EUR"
-    assert app.settings.get("currency") == "USD"
+    copy["trip.max_stops"] = 0
+    assert app.settings.get("trip.max_stops") == 2
 
 
 def test_values_read_while_an_update_lands_are_not_kept(app, monkeypatch):

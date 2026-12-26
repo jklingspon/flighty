@@ -22,10 +22,6 @@ describe('settingSections', () => {
     ]);
   });
 
-  it('files a key without a dot by its whole name', () => {
-    expect(settingSections(['currency'])).toEqual([{ title: 'display', keys: ['currency'] }]);
-  });
-
   it('collects unknown prefixes under other', () => {
     const sections = settingSections(['beta.flag', 'scan.enabled', 'gamma']);
     expect(sections).toEqual([

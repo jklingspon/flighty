@@ -11,6 +11,7 @@ from fli.models import (
 )
 from fli.search._tfs import build_tfs
 
+from flighty.config import CURRENCY
 from flighty.trip import Trip
 
 SEARCH_PAGE = "https://www.google.com/travel/flights"
@@ -19,27 +20,27 @@ LANGUAGE = "en"
 COUNTRY = "US"
 
 
-def booking_link(stored_link: str, trip: Trip, currency: str) -> str:
+def booking_link(stored_link: str, trip: Trip) -> str:
     """The link stored with the trip's flights when there is one, and its search otherwise."""
-    return stored_link or search_link(trip, currency)
+    return stored_link or search_link(trip)
 
 
-def search_link(trip: Trip, currency: str) -> str:
+def search_link(trip: Trip) -> str:
     """Opens the search results for the trip's route, dates and cabin."""
-    return _link(SEARCH_PAGE, _trip_filters(trip), currency)
+    return _link(SEARCH_PAGE, _trip_filters(trip))
 
 
-def flight_link(filters: FlightSearchFilters, flight: FlightResult, currency: str) -> str:
+def flight_link(filters: FlightSearchFilters, flight: FlightResult) -> str:
     """Opens the flight for booking on a one-way, and the choice of return flights otherwise."""
     outbound, *later = filters.flight_segments
     chosen = outbound.model_copy(update={"selected_flight": flight})
     pinned = filters.model_copy(update={"flight_segments": [chosen, *later]})
-    return _link(SEARCH_PAGE if later else BOOKING_PAGE, pinned, currency)
+    return _link(SEARCH_PAGE if later else BOOKING_PAGE, pinned)
 
 
-def _link(page: str, filters: FlightSearchFilters, currency: str) -> str:
+def _link(page: str, filters: FlightSearchFilters) -> str:
     """The encoder is private to fli, whose release is pinned, and this is its only caller."""
-    return f"{page}?tfs={build_tfs(filters)}&hl={LANGUAGE}&gl={COUNTRY}&curr={currency}"
+    return f"{page}?tfs={build_tfs(filters)}&hl={LANGUAGE}&gl={COUNTRY}&curr={CURRENCY}"
 
 
 def _trip_filters(trip: Trip) -> FlightSearchFilters:

@@ -30,7 +30,7 @@ def interests(app) -> Interests:
 
 
 def test_feed_items_are_parsed_and_matched(interests):
-    matched, unmatched = (as_tip(item, interests, "USD") for item in parse_rss(FEED, "example.com"))
+    matched, unmatched = (as_tip(item, interests) for item in parse_rss(FEED, "example.com"))
     assert matched.matched == "Los Angeles"
     assert matched.price == 240.0
     assert "West Palm Beach" in matched.title
@@ -47,7 +47,7 @@ def test_airport_codes_match_as_whole_upper_case_words():
 
 def test_mistake_fare_elsewhere_to_a_wanted_place_alerts_and_names_its_airports(interests):
     (item,) = parse_page(PAGE, "secretflying.com", 0)
-    tip = as_tip(item, interests, "USD")
+    tip = as_tip(item, interests)
     assert tip.mistake
     assert tip.matched == ""
     assert tip.destinations == ("NRT",)
@@ -56,7 +56,7 @@ def test_mistake_fare_elsewhere_to_a_wanted_place_alerts_and_names_its_airports(
 
 def test_ordinary_deal_between_other_places_is_not_alerted(interests):
     (item,) = parse_bluesky(BLUESKY, "secretflying.bsky.social")
-    tip = as_tip(item, interests, "USD")
+    tip = as_tip(item, interests)
     assert item.link == "https://bsky.app/profile/secretflying.bsky.social/post/3abc"
     assert not tip.worth_an_alert
     assert tip.destinations == ()

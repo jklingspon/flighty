@@ -53,10 +53,10 @@ def test_latest_prices_become_quotes(monkeypatch):
 
 def test_the_request_names_the_origin_the_trip_type_and_the_token(monkeypatch):
     api = answering(monkeypatch, payload=LATEST)
-    Travelpayouts("token", currency="EUR").latest("SAN", one_way=True)
+    Travelpayouts("token").latest("SAN", one_way=True)
     assert api.address == LATEST_PRICES_URL
     assert (api.params["origin"], api.params["one_way"]) == ("SAN", "true")
-    assert (api.params["currency"], api.params["token"]) == ("eur", "token")
+    assert (api.params["currency"], api.params["token"]) == ("usd", "token")
     Travelpayouts("token").latest("SAN", one_way=False)
     assert api.params["one_way"] == "false"
 

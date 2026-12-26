@@ -39,7 +39,7 @@ def searched_link(monkeypatch, back: str) -> str:
 
     monkeypatch.setattr(google_module._PayloadKeepingSearch, "flights", found_flights)
     request = SearchRequest(("SAN",), ("SEA",), OUT, back)
-    (quote,) = GoogleFlights("USD").search(request)
+    (quote,) = GoogleFlights().search(request)
     return quote.link
 
 
@@ -52,25 +52,25 @@ def test_a_one_way_found_by_a_search_links_to_its_booking_page(monkeypatch):
 def test_a_round_trip_found_by_a_search_links_to_the_choice_of_return_flights(monkeypatch):
     link = searched_link(monkeypatch, back=BACK)
     assert link.startswith(f"{SEARCH_PAGE}?tfs=")
-    assert link != search_link(trip(BACK), "USD")
+    assert link != search_link(trip(BACK))
 
 
 def test_a_trip_without_known_flights_links_to_its_search():
     for back in ("", BACK):
-        link = search_link(trip(back), "USD")
+        link = search_link(trip(back))
         assert link.startswith(f"{SEARCH_PAGE}?tfs=")
         assert "q=" not in link
-    assert search_link(trip(""), "USD") != search_link(trip(BACK), "USD")
+    assert search_link(trip("")) != search_link(trip(BACK))
 
 
 def test_the_search_link_carries_the_cabin_and_accepts_past_dates():
     departed = Trip("SAN", "SEA", "2001-01-01")
-    economy = search_link(departed, "USD")
-    business = search_link(replace(departed, cabin="business"), "USD")
+    economy = search_link(departed)
+    business = search_link(replace(departed, cabin="business"))
     assert economy != business
 
 
 def test_a_stored_link_is_preferred_over_the_search():
     stored = f"{BOOKING_PAGE}?tfs=stored"
-    assert booking_link(stored, trip(""), "USD") == stored
-    assert booking_link("", trip(""), "USD") == search_link(trip(""), "USD")
+    assert booking_link(stored, trip("")) == stored
+    assert booking_link("", trip("")) == search_link(trip(""))

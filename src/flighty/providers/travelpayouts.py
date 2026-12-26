@@ -4,6 +4,7 @@ from http import HTTPStatus
 
 import httpx
 
+from flighty.config import CURRENCY
 from flighty.providers import JsonObject, ProviderBlockedError, ProviderError, Quote
 
 SOURCE = "travelpayouts"
@@ -15,9 +16,8 @@ TIMEOUT_S = 30
 class Travelpayouts:
     name = SOURCE
 
-    def __init__(self, token: str, currency: str = "USD") -> None:
+    def __init__(self, token: str) -> None:
         self._token = token
-        self._currency = currency.lower()
 
     @property
     def configured(self) -> bool:
@@ -30,7 +30,7 @@ class Travelpayouts:
     def _latest_params(self, origin: str, one_way: bool) -> dict[str, str | int]:
         return {
             "origin": origin,
-            "currency": self._currency,
+            "currency": CURRENCY.lower(),
             "period_type": "year",
             "one_way": str(one_way).lower(),
             "sorting": "price",

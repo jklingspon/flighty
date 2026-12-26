@@ -39,8 +39,8 @@ def route_detail(app: App, origin: str, destination: str) -> schemas.RouteData:
         destination=place(app, destination),
         distance_km=app.index.distance_km(origin, destination),
         stats={stat.kind: _kind_stats(app, stat) for stat in stats},
-        round_trips=[_listed(app, fare) for fare in round_trips],
-        one_ways=[_listed(app, fare) for fare in one_ways],
+        round_trips=[_listed(fare) for fare in round_trips],
+        one_ways=[_listed(fare) for fare in one_ways],
         lengths=best_by_length(round_trips),
         history=_history(app, origin, destination),
         timing=_timing(app, stats, cheapest_by_kind),
@@ -60,8 +60,8 @@ def _fares(app: App, origin: str, destination: str) -> list[Fare]:
     )
 
 
-def _listed(app: App, fare: Fare) -> schemas.StoredFare:
-    return shown(schemas.StoredFare, fare, ticket(app, fare.trip, fare.carrier, fare.link))
+def _listed(fare: Fare) -> schemas.StoredFare:
+    return shown(schemas.StoredFare, fare, ticket(fare.trip, fare.carrier, fare.link))
 
 
 def _cheapest(fares: list[Fare]) -> Fare | None:
@@ -113,7 +113,7 @@ def _fare_timing(
     app: App, model: TimingModel, rates: dict[str, VerdictRate], fare: Fare, level: float
 ) -> schemas.Timing:
     return schemas.Timing(
-        fare=_listed(app, fare),
+        fare=_listed(fare),
         curve=booking_curve(app, model, fare, level),
         signal=drop_probability(app, model, fare, level, rates),
     )
@@ -128,7 +128,7 @@ def _trip_history(app: App, fares: list[Fare]) -> schemas.TripHistory | None:
         points = histories.get((fare.depart_date, fare.return_date))
         if points:
             return schemas.TripHistory(
-                fare=_listed(app, fare),
+                fare=_listed(fare),
                 points=[schemas.PricePoint(at=at, price=price) for at, price in points],
             )
     return None
@@ -136,13 +136,13 @@ def _trip_history(app: App, fares: list[Fare]) -> schemas.TripHistory | None:
 
 def _tracked_flights(app: App, origin: str, destination: str) -> list[schemas.TrackedFlight]:
     flights = flight_log.route_flights(app.db, origin, destination, TRACKED_FLIGHTS_SHOWN)
-    return [_tracked(app, flight) for flight in flights]
+    return [_tracked(flight) for flight in flights]
 
 
-def _tracked(app: App, flight: TrackedFlight) -> schemas.TrackedFlight:
+def _tracked(flight: TrackedFlight) -> schemas.TrackedFlight:
     return shown(
         schemas.TrackedFlight,
         flight,
-        ticket(app, flight.trip, flight.carrier, flight.link),
+        ticket(flight.trip, flight.carrier, flight.link),
         price=flight.last_price,
     )

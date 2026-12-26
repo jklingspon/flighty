@@ -9,6 +9,7 @@ from itertools import pairwise
 import httpx
 
 from flighty.clock import SECONDS_PER_MINUTE
+from flighty.config import CURRENCY
 from flighty.providers import (
     HORIZON_SOURCE,
     AreaRequest,
@@ -33,9 +34,6 @@ CABIN_CODES = {ECONOMY: "M", "premium_economy": "W", "business": "C", "first": "
 class Kiwi:
     name = SOURCE
 
-    def __init__(self, currency: str = "USD") -> None:
-        self._currency = currency
-
     def cheapest_dates(self, request: AreaRequest) -> list[Quote]:
         """The cheapest trip to each city of the area, or the cheapest trips to one airport."""
         call = {
@@ -56,7 +54,7 @@ class Kiwi:
             "one_for_city": request.one_per_city,
             "max_sector_stopovers": request.max_stops,
             "allow_self_transfer": False,
-            "currency": self._currency,
+            "currency": CURRENCY,
         }
         if request.nights:
             arguments["nights_in_dst_from"], arguments["nights_in_dst_to"] = request.nights

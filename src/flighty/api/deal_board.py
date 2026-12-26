@@ -65,9 +65,9 @@ def _listed(app: App, deal: Deal, nearby: NearbyFares, *, is_travel_time: bool) 
     return shown(
         schemas.Deal,
         deal,
-        ticket(app, deal.trip, deal.carrier, deal.link),
+        ticket(deal.trip, deal.carrier, deal.link),
         destination_place(app, deal.destination),
-        cheaper_nearby=_cheaper_nearby(app, deal, nearby),
+        cheaper_nearby=_cheaper_nearby(deal, nearby),
         is_travel_time=is_travel_time,
     )
 
@@ -90,7 +90,7 @@ def _cheapest_from_home(app: App, deals: list[Deal]) -> NearbyFares:
     return nearby
 
 
-def _cheaper_nearby(app: App, deal: Deal, nearby: NearbyFares) -> schemas.CheaperNearby | None:
+def _cheaper_nearby(deal: Deal, nearby: NearbyFares) -> schemas.CheaperNearby | None:
     """The cheapest live fare to the same place from another home airport, when it costs less."""
     same_trip = nearby.get((deal.destination, deal.trip.kind), [])
     elsewhere = [fare for fare in same_trip if fare.origin != deal.origin]
@@ -99,4 +99,4 @@ def _cheaper_nearby(app: App, deal: Deal, nearby: NearbyFares) -> schemas.Cheape
     if best is None:
         return None
     trip = Trip(best.origin, best.destination, best.depart_date, best.return_date)
-    return shown(schemas.CheaperNearby, best, link=booking_link(best.link, trip, app.currency))
+    return shown(schemas.CheaperNearby, best, link=booking_link(best.link, trip))

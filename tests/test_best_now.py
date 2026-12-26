@@ -54,14 +54,14 @@ def test_a_round_trip_is_one_ticket_with_both_directions(app, client):
     assert (trip["kind"], trip["total"], trip["typical"]) == ("round trip", 900.0, 1200.0)
     assert (trip["nights"], trip["airlines"], trip["bag_fees"]) == (7, "Spirit Airlines", 110)
     assert trip["city"] == "Tokyo"
-    assert trip["link"] == search_link(Trip("SAN", "NRT", DEPART, BACK), "USD")
+    assert trip["link"] == search_link(Trip("SAN", "NRT", DEPART, BACK))
     assert trip["out"] == {
         "origin": "SAN",
         "destination": "NRT",
         "date": DEPART,
         "t_depart": "08:15",
         "flight_numbers": "NK1",
-        "link": search_link(Trip("SAN", "NRT", DEPART), "USD"),
+        "link": search_link(Trip("SAN", "NRT", DEPART)),
     }
     assert trip["back"] == {
         "origin": "NRT",
@@ -69,7 +69,7 @@ def test_a_round_trip_is_one_ticket_with_both_directions(app, client):
         "date": BACK,
         "t_depart": "",
         "flight_numbers": "",
-        "link": search_link(Trip("NRT", "SAN", BACK), "USD"),
+        "link": search_link(Trip("NRT", "SAN", BACK)),
     }
 
 

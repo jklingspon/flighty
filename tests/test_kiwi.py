@@ -100,7 +100,7 @@ def test_a_return_from_another_airport_is_left_out():
 
 def test_a_country_is_asked_for_the_cheapest_trip_per_city_on_joined_tickets(monkeypatch):
     server = answering(monkeypatch, body=reply_with())
-    assert Kiwi("EUR").cheapest_dates(JAPAN) == []
+    assert Kiwi().cheapest_dates(JAPAN) == []
     assert server.address == SERVER_URL
     assert server.arguments == {
         "flyFrom": "LAX",
@@ -111,7 +111,7 @@ def test_a_country_is_asked_for_the_cheapest_trip_per_city_on_joined_tickets(mon
         "one_for_city": True,
         "max_sector_stopovers": 2,
         "allow_self_transfer": False,
-        "currency": "EUR",
+        "currency": "USD",
     }
 
 

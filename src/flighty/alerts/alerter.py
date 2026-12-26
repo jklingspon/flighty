@@ -149,7 +149,7 @@ class Alerter:
             f"{hit.cabin}, {_kind_and_dates(hit.trip)}. The live search found {found}, "
             f"the sweep ${hit.price:.0f}."
         )
-        link = search_link(hit.trip, self._currency())
+        link = search_link(hit.trip)
         self._announce([Embed(title=title, url=link, description=text, color=COLLAPSE_COLOR)])
         self._notify_phone(title, text, link)
 
@@ -161,7 +161,7 @@ class Alerter:
         )
         trip = f"{booking.name}, {booking.cabin}, {_kind_and_dates(booking.trip)}."
         text = f"{trip} {_what_to_do(booking)}"
-        link = booking_link(booking.link, booking.trip, self._currency())
+        link = booking_link(booking.link, booking.trip)
         self._announce([Embed(title=title, url=link, description=text, color=RULE_COLOR)])
         self._notify_phone(title, text, link)
         bookings.mark_alerted(self._db, booking)
@@ -193,7 +193,7 @@ class Alerter:
         quote = collapse.quote
         return Embed(
             title=f"PRICE COLLAPSE {_route_and_price(quote)}",
-            url=booking_link(quote.link, quote.trip, self._currency()),
+            url=booking_link(quote.link, quote.trip),
             description=(
                 f"{quote.cabin}, {_kind_and_dates(quote.trip)}, {collapse.reason} "
                 f"({collapse.yardstick}). {UNCONFIRMED}\n{BOOKING_NOTE}"
@@ -205,7 +205,7 @@ class Alerter:
         rule, quote = match.rule, match.quote
         return Embed(
             title=f"WATCHED {_route_and_price(quote)}",
-            url=booking_link(quote.link, quote.trip, self._currency()),
+            url=booking_link(quote.link, quote.trip),
             description=f"{rule.name} (ceiling ${rule.max_price:.0f})\n{_dates(quote.trip)}",
             color=RULE_COLOR,
         )
@@ -230,13 +230,10 @@ class Alerter:
             f"{kind} {deal.origin} to {deal.destination} ${deal.price:.0f}",
             f"{deal.cabin}, {_dates(deal.trip)}, usually about ${deal.expected:.0f}. "
             f"{BOOKING_NOTE}",
-            search_link(deal.trip, self._currency()),
+            search_link(deal.trip),
         )
         if delivered:
             self._db.execute(STORE_PUSHED_PRICE, {"price": deal.price, "id": deal.id})
-
-    def _currency(self) -> str:
-        return self._settings.get("currency")
 
     def _webhook(self) -> DiscordWebhook | None:
         url = self._settings.get("alert.discord_webhook_url") or self._env_webhook
@@ -312,8 +309,7 @@ class Alerter:
         return hook.post(embeds) if hook else None
 
     def _embeds(self, deals: list[Deal]) -> list[Embed]:
-        currency = self._currency()
-        return [deal_embed(deal, self._index, currency) for deal in deals]
+        return [deal_embed(deal, self._index) for deal in deals]
 
 
 def _what_to_do(booking: Booking) -> str:

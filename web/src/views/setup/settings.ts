@@ -12,7 +12,6 @@ const SECTION_TITLES: Record<string, string> = {
   positioning: 'other gateways',
   skiplag: 'hidden-city',
   audit: 'source checks',
-  currency: 'display',
 };
 export const SETTING_NOTES: Record<string, string> = {
   'scan.enabled': 'run exploratory scans (verification and queued searches always run)',
@@ -52,7 +51,6 @@ export const SETTING_NOTES: Record<string, string> = {
   'tips.bluesky': 'Bluesky accounts that post deals',
   'tips.news_feeds': 'general travel blogs, kept only for mistake fares',
   'tips.keywords': 'extra words that mark a published deal as yours',
-  currency: 'price currency',
 };
 
 const OTHER_SECTION = 'other';

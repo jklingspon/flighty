@@ -15,7 +15,7 @@ def gateway_board(app: App) -> list[schemas.GatewayTrip]:
 def _shown(app: App, trip: GatewayTrip) -> schemas.GatewayTrip:
     fare, home = trip.fare, trip.home
     place = destination_place(app, fare.destination)
-    ticketed = ticket(app, fare.trip, fare.carrier, fare.link)
+    ticketed = ticket(fare.trip, fare.carrier, fare.link)
     return schemas.GatewayTrip(
         gateway=fare.gateway,
         destination=fare.destination,
@@ -27,7 +27,7 @@ def _shown(app: App, trip: GatewayTrip) -> schemas.GatewayTrip:
         price=fare.price,
         airline=ticketed.airline,
         link=ticketed.link,
-        leg=_leg(app, trip),
+        leg=_leg(trip),
         total=trip.total,
         saving=trip.saving,
         from_home=schemas.HomeFare(
@@ -39,11 +39,11 @@ def _shown(app: App, trip: GatewayTrip) -> schemas.GatewayTrip:
     )
 
 
-def _leg(app: App, trip: GatewayTrip) -> schemas.GatewayLeg:
+def _leg(trip: GatewayTrip) -> schemas.GatewayLeg:
     fare = trip.fare
     out_date, back_date = positioning.leg_out_date(fare), positioning.leg_back_date(fare)
     leg = Trip(fare.leg_origin, fare.gateway, out_date, back_date)
-    ticketed = ticket(app, leg, fare.leg_carrier, fare.leg_link)
+    ticketed = ticket(leg, fare.leg_carrier, fare.leg_link)
     return schemas.GatewayLeg(
         origin=fare.leg_origin,
         depart_date=out_date,

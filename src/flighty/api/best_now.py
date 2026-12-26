@@ -40,13 +40,13 @@ def _round_trip_ticket(app: App, fare: Fare | None) -> schemas.CompleteTrip | No
         kind=ROUND_TRIP_TICKET,
         total=fare.price,
         typical=fare.expected,
-        out=_leg(app, way_out, t_depart=fare.t_depart, flight_numbers=fare.flight_numbers),
-        back=_leg(app, way_home),
+        out=_leg(way_out, t_depart=fare.t_depart, flight_numbers=fare.flight_numbers),
+        back=_leg(way_home),
         nights=fare.trip.nights,
         airlines=airline_name(fare.carrier),
         bag_fees=carry_on_fee(fare.carrier, fare.return_date),
         seen_at=fare.last_seen,
-        link=booking_link(fare.link, fare.trip, app.currency),
+        link=booking_link(fare.link, fare.trip),
         city=city_of(app, fare.destination),
     )
 
@@ -55,7 +55,7 @@ def _two_one_ways(app: App, fare: Fare | None) -> schemas.CompleteTrip | None:
     """The best one-way out joined with the cheapest known one-way home, when one is known."""
     if fare is None:
         return None
-    out = _own_ticket(app, fare)
+    out = _own_ticket(fare)
     trip = schemas.CompleteTrip(
         kind=TWO_ONE_WAYS,
         total=fare.price,
@@ -70,13 +70,11 @@ def _two_one_ways(app: App, fare: Fare | None) -> schemas.CompleteTrip | None:
         city=city_of(app, fare.destination),
     )
     home = way_back.cheapest_after(app.db, fare.destination, fare.depart_date)
-    return _joined_with_way_home(app, trip, home) if home else trip
+    return _joined_with_way_home(trip, home) if home else trip
 
 
-def _joined_with_way_home(
-    app: App, trip: schemas.CompleteTrip, home: WayBack
-) -> schemas.CompleteTrip:
-    back = _own_ticket(app, home)
+def _joined_with_way_home(trip: schemas.CompleteTrip, home: WayBack) -> schemas.CompleteTrip:
+    back = _own_ticket(home)
     airlines = dict.fromkeys([trip.airlines, airline_name(home.carrier)])
     joined = {
         "total": trip.total + home.price,
@@ -89,14 +87,14 @@ def _joined_with_way_home(
     return trip.model_copy(update=joined)
 
 
-def _own_ticket(app: App, flown: Fare | WayBack) -> schemas.TripLeg:
+def _own_ticket(flown: Fare | WayBack) -> schemas.TripLeg:
     """A direction flown on a ticket of its own, which has a price and may have a stored link."""
-    leg = _leg(app, flown.trip, flown.t_depart, flown.flight_numbers, flown.link)
+    leg = _leg(flown.trip, flown.t_depart, flown.flight_numbers, flown.link)
     return leg.model_copy(update={"price": flown.price})
 
 
 def _leg(
-    app: App, one_way: Trip, t_depart: str = "", flight_numbers: str = "", stored_link: str = ""
+    one_way: Trip, t_depart: str = "", flight_numbers: str = "", stored_link: str = ""
 ) -> schemas.TripLeg:
     return schemas.TripLeg(
         origin=one_way.origin,
@@ -104,5 +102,5 @@ def _leg(
         date=one_way.depart_date,
         t_depart=t_depart,
         flight_numbers=flight_numbers,
-        link=booking_link(stored_link, one_way, app.currency),
+        link=booking_link(stored_link, one_way),
     )

@@ -54,10 +54,10 @@ def remove_booking(app: RunningApp, booking_id: int) -> list[schemas.Booking]:
 
 
 def _shown(app: App) -> list[schemas.Booking]:
-    return [_booking(app, booking) for booking in bookings.upcoming(app.db)]
+    return [_booking(booking) for booking in bookings.upcoming(app.db)]
 
 
-def _booking(app: App, booking: Booking) -> schemas.Booking:
+def _booking(booking: Booking) -> schemas.Booking:
     return schemas.Booking(
         id=booking.id,
         name=booking.name,
@@ -73,5 +73,5 @@ def _booking(app: App, booking: Booking) -> schemas.Booking:
         own_price=booking.own_price,
         hours_to_cancel=bookings.hours_to_cancel(booking),
         checked_at=booking.checked_at,
-        link=booking_link(booking.link, booking.trip, app.currency),
+        link=booking_link(booking.link, booking.trip),
     )

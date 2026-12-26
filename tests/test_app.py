@@ -76,14 +76,6 @@ def test_providers_are_paced_by_the_settings_and_the_fixed_intervals(env):
     }
 
 
-def test_the_stored_currency_reaches_the_app_and_its_providers(env):
-    build_app(env).settings.update({"currency": "EUR"})
-    app = build_app(env)
-    assert app.currency == "EUR"
-    assert app.google._locale()["currency"] == "EUR"
-    assert app.travelpayouts._latest_params("SAN", one_way=True)["currency"] == "eur"
-
-
 def test_a_first_start_that_cannot_download_the_airports_fails(tmp_path, monkeypatch):
     def unreachable(address: str, **options) -> httpx.Response:
         raise httpx.ConnectError("no network")

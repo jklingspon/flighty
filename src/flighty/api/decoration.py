@@ -23,13 +23,11 @@ def shown[View: BaseModel](
     return view(**fields)
 
 
-def ticket(
-    app: App, trip: Trip, carrier: str | None = None, stored_link: str = ""
-) -> schemas.Ticket:
+def ticket(trip: Trip, carrier: str | None = None, stored_link: str = "") -> schemas.Ticket:
     return schemas.Ticket(
         airline=airline_name(carrier),
         nights=trip.nights,
-        link=booking_link(stored_link, trip, app.currency),
+        link=booking_link(stored_link, trip),
         bag_fee=carry_on_fee(carrier, trip.return_date),
     )
 

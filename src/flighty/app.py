@@ -39,7 +39,6 @@ class App:
     kiwi: Kiwi
     travelpayouts: Travelpayouts
     throttles: dict[str, Throttle]
-    currency: str
 
 
 def build_app(env: Env) -> App:
@@ -48,7 +47,6 @@ def build_app(env: Env) -> App:
     settings = Settings(db)
     index = AirportIndex.load(db)
     scorer = Scorer(db, index)
-    currency = settings.get("currency")
     return App(
         env=env,
         db=db,
@@ -58,10 +56,10 @@ def build_app(env: Env) -> App:
         deals=DealBook(db, settings),
         events=EventBus(),
         alerter=Alerter(db, settings, index, env.discord_webhook_url),
-        google=GoogleFlights(currency),
+        google=GoogleFlights(),
         skiplagged=Skiplagged(),
-        kiwi=Kiwi(currency),
-        travelpayouts=Travelpayouts(env.travelpayouts_token, currency),
+        kiwi=Kiwi(),
+        travelpayouts=Travelpayouts(env.travelpayouts_token),
         throttles={
             "google": Throttle(settings.get("scan.min_interval_s")),
             "google-explore": Throttle(EXPLORE_INTERVAL_S, EXPLORE_REST_S),
@@ -69,7 +67,6 @@ def build_app(env: Env) -> App:
             "kiwi": Throttle(KIWI_INTERVAL_S),
             "travelpayouts": Throttle(TRAVELPAYOUTS_INTERVAL_S),
         },
-        currency=currency,
     )
 
 

@@ -112,7 +112,7 @@ def solve(app: App, request: ChainRequest) -> ChainSolution:
     return ChainSolution(
         nodes=nodes,
         coverage=Coverage(known=len(table.fares), needed=needed),
-        itineraries=[_planned(app, itinerary, table, request) for itinerary in itineraries],
+        itineraries=[_planned(itinerary, table, request) for itinerary in itineraries],
         progress=jobs.progress(app.db, request.tag),
         tag=request.tag,
     )
@@ -191,10 +191,8 @@ def _pairs_flown(nodes: list[Node], fare: Fare) -> list[tuple[int, int]]:
     return [(source, target) for source in sources for target in targets if source != target]
 
 
-def _planned(
-    app: App, itinerary: Itinerary, table: CostTable, request: ChainRequest
-) -> PlannedItinerary:
-    legs = [_planned_leg(app, table.fare_of(leg)) for leg in itinerary.legs]
+def _planned(itinerary: Itinerary, table: CostTable, request: ChainRequest) -> PlannedItinerary:
+    legs = [_planned_leg(table.fare_of(leg)) for leg in itinerary.legs]
     return PlannedItinerary(
         total=sum(leg.price for leg in legs),
         bag_fees=sum(leg.bag_fee for leg in legs),
@@ -203,7 +201,7 @@ def _planned(
     )
 
 
-def _planned_leg(app: App, fare: Fare) -> PlannedLeg:
+def _planned_leg(fare: Fare) -> PlannedLeg:
     one_way = Trip(fare.origin, fare.destination, fare.depart_date)
     return PlannedLeg(
         origin=fare.origin,
@@ -217,5 +215,5 @@ def _planned_leg(app: App, fare: Fare) -> PlannedLeg:
         via=fare.via,
         t_depart=fare.t_depart,
         flight_numbers=fare.flight_numbers,
-        link=booking_link(fare.link, one_way, app.currency),
+        link=booking_link(fare.link, one_way),
     )

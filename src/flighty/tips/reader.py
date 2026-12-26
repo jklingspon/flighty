@@ -10,6 +10,7 @@ from curl_cffi import requests
 
 from flighty.app import App
 from flighty.clock import SECONDS_PER_DAY, SECONDS_PER_HOUR, now
+from flighty.config import CURRENCY
 from flighty.db import insert_into, named, placeholders
 from flighty.tips import sources
 from flighty.tips.interests import Interests, load_interests
@@ -73,20 +74,20 @@ def pull_tips(app: App) -> list[Tip]:
         return []
     interests = load_interests(app)
     items = [found for found in _items(app) if len(found[0].title) >= SHORTEST_TITLE_CHARS]
-    read = [(as_tip(item, interests, app.currency), only) for item, only in items]
+    read = [(as_tip(item, interests), only) for item, only in items]
     wanted = [tip for tip, mistakes_only in read if tip.mistake or not mistakes_only]
     unseen = _store_unseen(app, wanted)
     return [tip for tip in unseen if _concerns_the_user_now(tip) and not _is_repeated(app, tip)]
 
 
-def as_tip(item: Item, interests: Interests, currency: str) -> Tip:
+def as_tip(item: Item, interests: Interests) -> Tip:
     subject = interests.subject_of(item.title)
     return Tip(
         source=item.source,
         title=item.title,
         link=item.link,
         published_at=item.published_at,
-        price=price_in(item.title, currency),
+        price=price_in(item.title, CURRENCY),
         matched=subject.origin,
         destinations=subject.destinations,
         mistake=is_mistake(item.title),

@@ -58,7 +58,7 @@ def test_a_link_that_leaves_the_web_directory_gets_the_index_page(client, web_di
 def test_the_api_is_answered_before_the_web_interface(client):
     settings = client.get("/api/settings")
     assert settings.headers["content-type"] == "application/json"
-    assert settings.json()["currency"] == "USD"
+    assert settings.json()["trip.max_stops"] == 2
 
 
 def test_without_a_built_web_interface_only_the_api_answers(app):

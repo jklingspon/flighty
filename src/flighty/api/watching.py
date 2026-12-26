@@ -51,7 +51,7 @@ def rule_matches(app: App, limit: int) -> list[schemas.WatchedTrip]:
         shown(
             schemas.WatchedTrip,
             match,
-            ticket(app, match.trip, match.carrier, match.link),
+            ticket(match.trip, match.carrier, match.link),
             destination_place(app, match.destination),
         )
         for match in matches
@@ -98,7 +98,7 @@ def _cheapest_cells_by_rule(app: App) -> dict[int, list[schemas.HuntCell]]:
         shown_cell = shown(
             schemas.HuntCell,
             cell,
-            ticket(app, cell.trip),
+            ticket(cell.trip),
             destination_place(app, cell.destination),
         )
         by_rule.setdefault(cell.rule_id, []).append(shown_cell)

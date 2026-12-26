@@ -29,6 +29,7 @@ from fli.search.exceptions import (
 )
 
 from flighty.clock import SECONDS_PER_MINUTE
+from flighty.config import CURRENCY
 from flighty.links import COUNTRY, LANGUAGE, flight_link
 from flighty.providers import (
     LIVE_SOURCE,
@@ -89,9 +90,6 @@ class _PayloadKeepingSearch(SearchFlights):
 class GoogleFlights:
     name = SOURCE
 
-    def __init__(self, currency: str = "USD") -> None:
-        self._currency = currency
-
     def explore(self, request: ExploreRequest) -> list[Quote]:
         search = partial(SearchExplore().search, _explore_filters(request), **self._locale())
         result = _guarded(search, parse_failure=ProviderError, rejection=ProviderError)
@@ -114,7 +112,7 @@ class GoogleFlights:
         blocked = ProviderBlockedError
         flights = _guarded(fetch, parse_failure=blocked, rejection=blocked)
         quotes = [
-            _flight_quote(request, flight, flight_link(filters, flight, self._currency))
+            _flight_quote(request, flight, flight_link(filters, flight))
             for flight in flights
             if flight.price is not None and flight.legs
         ]
@@ -122,7 +120,7 @@ class GoogleFlights:
         return within_stops, session.payload
 
     def _locale(self) -> dict[str, str]:
-        return {"currency": self._currency, "language": LANGUAGE, "country": COUNTRY}
+        return {"currency": CURRENCY, "language": LANGUAGE, "country": COUNTRY}
 
 
 def parse_insight(payload: list | None) -> PriceInsight | None:

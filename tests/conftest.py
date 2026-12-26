@@ -62,5 +62,4 @@ def app(tmp_path: Path) -> App:
             "skiplagged": Throttle(0.0),
             "kiwi": Throttle(0.0),
         },
-        currency="USD",
     )

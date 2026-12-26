@@ -44,10 +44,10 @@ class DiscordWebhook:
         response.raise_for_status()
 
 
-def deal_embed(deal: Deal, index: AirportIndex, currency: str) -> Embed:
+def deal_embed(deal: Deal, index: AirportIndex) -> Embed:
     return Embed(
         title=_title(deal, index),
-        url=search_link(deal.trip, currency),
+        url=search_link(deal.trip),
         description=_description(deal),
         color=_color(deal),
     )

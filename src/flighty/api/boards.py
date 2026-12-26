@@ -57,7 +57,7 @@ def throwaway_board(app: App, limit: int) -> list[schemas.Throwaway]:
         shown(
             schemas.Throwaway,
             fare,
-            ticket(app, fare.trip, fare.carrier, fare.link),
+            ticket(fare.trip, fare.carrier, fare.link),
             destination_place(app, fare.destination),
         )
         for fare in fares
@@ -103,7 +103,7 @@ def _radar_fare(app: App, fare: Fare) -> schemas.RadarFare:
     return shown(
         schemas.RadarFare,
         fare,
-        ticket(app, fare.trip, fare.carrier, fare.link),
+        ticket(fare.trip, fare.carrier, fare.link),
         destination_place(app, fare.destination),
     )
 
@@ -112,6 +112,6 @@ def _collapse(app: App, hit: SentinelHit) -> schemas.Collapse:
     return shown(
         schemas.Collapse,
         hit,
-        ticket(app, hit.trip),
+        ticket(hit.trip),
         destination_place(app, hit.destination),
     )
