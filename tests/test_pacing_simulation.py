@@ -1,3 +1,5 @@
+import random
+
 import pytest
 
 from pacing_simulation import (
@@ -14,6 +16,7 @@ SEEDS = (1, 2, 3, 4)
 
 @pytest.fixture
 def clock(monkeypatch):
+    random.seed(1)
     return SimulatedClock(monkeypatch)
 
 
