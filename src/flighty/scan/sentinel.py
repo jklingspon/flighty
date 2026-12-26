@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from operator import attrgetter
 
-from flighty.analysis.traffic import busiest_first
+from flighty.analysis.traffic import main_airports_first
 from flighty.app import App
 from flighty.clock import SECONDS_PER_HOUR, SECONDS_PER_MINUTE, days_from_today, now
 from flighty.config import Settings
@@ -299,7 +299,7 @@ def _gateway_weights(app: App) -> dict[str, float]:
     """The busiest airports of every enabled group, each with the weight of its heaviest group."""
     groups = [group for group in load_groups(app.db, app.index, "destination") if group.enabled]
     wanted = {code for group in groups for code in group.airports}
-    ranked = busiest_first(app.db, wanted, "destination")
+    ranked = main_airports_first(app.db, app.index, wanted)
     per_group = app.settings.get("sentinel.gateways")
     weights: dict[str, float] = {}
     for group in groups:
