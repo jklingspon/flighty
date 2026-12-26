@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from flighty.alerts.rules import load_rules, new_matches, unconfirmed_matches
 from flighty.db import insert_into
 from flighty.providers import Quote
@@ -33,6 +35,24 @@ def test_matching_trip_is_announced_once_until_it_gets_cheaper(app):
     assert announced(app, tokyo(650.0)) == 1
     assert announced(app, tokyo(648.0)) == 0
     assert announced(app, tokyo(600.0)) == 1
+
+
+def test_another_city_month_or_trip_type_is_announced_whatever_was_cheap_before(app):
+    add_rule(app)
+    app.db.execute("UPDATE watch_rule SET destinations = 'Japan', trip = 'any'")
+    one_way = replace(tokyo(330.0), return_date="")
+    osaka = replace(tokyo(540.0), destination="KIX")
+    in_april = replace(tokyo(600.0), depart_date="2099-04-09", return_date="2099-04-19")
+    assert [announced(app, quote) for quote in (one_way, osaka, in_april)] == [1, 1, 1]
+    assert announced(app, replace(tokyo(620.0), depart_date="2099-03-10")) == 1
+    assert announced(app, replace(tokyo(615.0), depart_date="2099-03-08")) == 0
+
+
+def test_several_fares_of_one_search_give_one_announcement(app):
+    add_rule(app)
+    found = [tokyo(690.0), tokyo(650.0), tokyo(600.0)]
+    (match,) = new_matches(app.db, load_rules(app.db, app.index), found)
+    assert match.quote.price == 600.0
 
 
 def test_trips_outside_the_rule_are_ignored(app):

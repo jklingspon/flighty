@@ -1,6 +1,7 @@
 """Watch rules: trips wanted at or below a price, matched against confirmed quotes."""
 
 from dataclasses import dataclass
+from operator import attrgetter
 
 from flighty.clock import nights_between, now, today
 from flighty.db import Database, insert_into, named, set_to_inserted
@@ -30,6 +31,11 @@ RECORD_MATCH = (
     f"{insert_into('rule_match', (*MATCH_KEY, *MATCH_FLIGHT, 'alerted_price'))} "
     f"ON CONFLICT({', '.join(MATCH_KEY)}) DO UPDATE SET {set_to_inserted(MATCH_FLIGHT)}, "
     "alerted_price = COALESCE(excluded.alerted_price, alerted_price)"
+)
+BEST_ANNOUNCED = (
+    "SELECT MIN(alerted_price) FROM rule_match WHERE rule_id = :rule_id "
+    "AND destination = :destination AND (return_date = '') = (:return_date = '') "
+    "AND substr(depart_date, 1, 7) = substr(:depart_date, 1, 7)"
 )
 FORGET_MATCH = (
     "DELETE FROM rule_match WHERE rule_id = :rule_id AND origin = :origin "
@@ -91,7 +97,8 @@ def load_rules(db: Database, index: AirportIndex) -> list[WatchRule]:
 
 def new_matches(db: Database, rules: list[WatchRule], quotes: list[Quote]) -> list[Match]:
     """Stores what confirmed quotes say about each rule and returns the matches to announce."""
-    confirmed = [quote for quote in quotes if quote.source == LIVE_SOURCE]
+    cheapest_first = sorted(quotes, key=attrgetter("price"))
+    confirmed = [quote for quote in cheapest_first if quote.source == LIVE_SOURCE]
     announcements = []
     with db.transaction():
         for rule in rules:
@@ -129,10 +136,8 @@ def _resolved(index: AirportIndex, stored: StoredRule) -> WatchRule:
 
 
 def _record(db: Database, rule: WatchRule, quote: Quote) -> bool:
-    """True when the price beats everything already announced for the rule."""
-    best_announced = db.scalar(
-        "SELECT MIN(alerted_price) FROM rule_match WHERE rule_id = ?", (rule.id,)
-    )
+    """True when the price beats those announced for like trips in the same month."""
+    best_announced = db.scalar(BEST_ANNOUNCED, named(quote) | {"rule_id": rule.id})
     is_news = best_announced is None or quote.price < best_announced * BETTER_PRICE_RATIO
     found = {
         "rule_id": rule.id,
