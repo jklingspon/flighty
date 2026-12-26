@@ -18,7 +18,7 @@ from flighty.analysis.season import Seasons
 from flighty.bags import CARRY_ON_FEE_SQL, price_with_bag
 from flighty.clock import SECONDS_PER_DAY, now
 from flighty.db import Database, named, upsert_into, value_rows
-from flighty.db.rows import FittedPrior, RouteStat
+from flighty.db.rows import Fare, FittedPrior, RouteStat
 from flighty.geo import AirportIndex, log_km
 from flighty.geo.groups import enabled_airports
 from flighty.providers import HORIZON_SOURCE, Quote
@@ -106,7 +106,7 @@ class Scorer:
         route = (origin, destination, kind)
         return self.expectations([route])[route].score(price)
 
-    def score_quotes(self, quotes: Sequence[Quote]) -> list[Score]:
+    def score_quotes(self, quotes: Sequence[Quote | Fare]) -> list[Score]:
         """Each quote against the typical price of its route in its month of departure."""
         expectations = self.expectations({quote.route for quote in quotes})
         return [

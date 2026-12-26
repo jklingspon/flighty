@@ -421,6 +421,14 @@ def test_distance_priors_stay_as_they_are_on_thin_history(app):
     assert app.scorer.prior_price("SAN", "NRT", "ow") == usual_before
 
 
+def test_a_stored_fare_is_scored_again_as_the_typical_price_moves(app):
+    ingest_quotes(app, [live_quote(900.0)])
+    app.db.execute("UPDATE fare SET expected = 100, z = 5")
+    Maintenance(app).refit_priors()
+    (score,) = app.scorer.score_quotes([live_quote(900.0)])
+    assert tuple(app.db.one("SELECT expected, z FROM fare")) == (score.expected, score.z)
+
+
 def test_travelpayouts_is_left_alone_without_a_token(app):
     app.db.execute(ADD_GROUP, ("Home", "origin", "SAN"))
     app.travelpayouts = Travelpayouts(configured=False)

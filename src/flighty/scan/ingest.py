@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from itertools import batched
 
 from flighty.analysis import audit
 from flighty.analysis.baseline import Score, refresh_route_stats, route_stats
@@ -56,6 +57,11 @@ FORGET_DISPROVED = (
     "DELETE FROM observation WHERE origin = ? AND destination = ? AND depart_date = ? "
     "AND return_date = ? AND source != ? AND price <= ?"
 )
+FARES_PER_BATCH = 500
+RESCORE_FARE = (
+    "UPDATE fare SET expected = :expected, z = :z WHERE origin = :origin "
+    "AND destination = :destination AND depart_date = :depart_date AND return_date = :return_date"
+)
 Route = tuple[str, str, str]
 
 
@@ -68,6 +74,18 @@ class IngestReport:
     @property
     def is_hit(self) -> bool:
         return self.new_lows > 0 or bool(self.deal_changes)
+
+
+def rescore_fares(app: App) -> None:
+    """Sets every current fare against today's typical prices, which move after it is stored."""
+    fares = app.db.select(Fare, f"SELECT {Fare.columns()} FROM fare WHERE state != 'expired'")
+    for batch in batched(fares, FARES_PER_BATCH):
+        scores = app.scorer.score_quotes(batch)
+        rescored = [
+            named(fare) | {"expected": score.expected, "z": score.z}
+            for fare, score in zip(batch, scores, strict=True)
+        ]
+        app.db.executemany(RESCORE_FARE, rescored)
 
 
 def ingest_quotes(app: App, quotes: list[Quote]) -> IngestReport:

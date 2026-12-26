@@ -30,7 +30,7 @@ from flighty.scan import (
     way_back,
 )
 from flighty.scan.arms import EXPLORE_LANE
-from flighty.scan.ingest import ingest_quotes
+from flighty.scan.ingest import ingest_quotes, rescore_fares
 from flighty.tips.reader import pull_tips
 
 logger = logging.getLogger(__name__)
@@ -182,6 +182,7 @@ class Maintenance:
         refit_distance_priors(app.db, app.index)
         refit_month_offsets(app.db, app.index)
         app.scorer.reload_priors()
+        rescore_fares(app)
 
     def pull_travelpayouts(self) -> None:
         app = self._app
