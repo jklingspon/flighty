@@ -4,7 +4,7 @@ import json
 import os
 import threading
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +83,17 @@ class InvalidSettingError(ValueError):
 
 
 @dataclass(frozen=True)
+class MailAccount:
+    host: str
+    user: str
+    password: str = field(repr=False)
+    folder: str = "INBOX"
+
+    def __str__(self) -> str:
+        return f"imap://{self.user}@{self.host}/{self.folder}"
+
+
+@dataclass(frozen=True)
 class Env:
     data_dir: Path
     host: str
@@ -90,6 +101,7 @@ class Env:
     travelpayouts_token: str
     discord_webhook_url: str
     web_dir: Path
+    mail: MailAccount | None = None
 
     @property
     def db_path(self) -> Path:
@@ -104,6 +116,19 @@ def load_env() -> Env:
         travelpayouts_token=os.environ.get("TRAVELPAYOUTS_TOKEN", ""),
         discord_webhook_url=os.environ.get("DISCORD_WEBHOOK_URL", ""),
         web_dir=Path(os.environ.get("FLIGHTY_WEB_DIR", "./web/dist")).resolve(),
+        mail=_mail_account(),
+    )
+
+
+def _mail_account() -> MailAccount | None:
+    host = os.environ.get("FLIGHTY_MAIL_HOST", "")
+    if not host:
+        return None
+    return MailAccount(
+        host=host,
+        user=os.environ.get("FLIGHTY_MAIL_USER", ""),
+        password=os.environ.get("FLIGHTY_MAIL_PASSWORD", ""),
+        folder=os.environ.get("FLIGHTY_MAIL_FOLDER", "") or "INBOX",
     )
 
 

@@ -22,6 +22,7 @@ PAGE_INTERVAL_S = SECONDS_PER_HOUR
 FIRST_PAUSE_S = 15 * SECONDS_PER_MINUTE
 MAX_PAUSE_S = 6 * SECONDS_PER_HOUR
 NEVER = 0
+NO_HEADERS: Mapping[str, str] = {}
 BACKLOG_AGE_S = 2 * SECONDS_PER_DAY
 BLUESKY_FEED = "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed"
 POST_LINK = re.compile(r'<a[^>]+href="(https://[^"]+/posts/[^"]+)"[^>]*>([^<]{12,200})</a>')
@@ -43,36 +44,36 @@ class Fetcher:
 
     def changed_text(self, url: str, interval_s: int = 0) -> str | None:
         """The new text, or None when nothing changed or the source is not due yet."""
-        if not self._is_due(url):
+        if not self.is_due(url):
             return None
         response = requests.get(
             url, impersonate="chrome", timeout=TIMEOUT_S, headers=self._validators(url)
         )
         if response.status_code == NOT_MODIFIED:
-            self._schedule(url, interval_s)
+            self.schedule(url, interval_s)
             return None
         if response.status_code >= FIRST_ERROR_STATUS:
-            self._pause(url, response.headers)
+            self.pause(url, response.headers)
         response.raise_for_status()
         self._remember(url, response.headers)
-        self._schedule(url, interval_s)
+        self.schedule(url, interval_s)
         return response.text
 
     def last_visit_at(self, url: str) -> int:
         checked_at = self._db.scalar("SELECT checked_at FROM feed_state WHERE url = ?", (url,))
         return checked_at or NEVER
 
-    def _is_due(self, url: str) -> bool:
+    def is_due(self, url: str) -> bool:
         due_at = self._db.scalar("SELECT next_visit_at FROM feed_state WHERE url = ?", (url,))
         return now() >= (due_at or NEVER)
 
-    def _schedule(self, url: str, interval_s: int) -> None:
+    def schedule(self, url: str, interval_s: int = 0) -> None:
         self._db.execute(
             "UPDATE feed_state SET next_visit_at = ?, pause_s = 0 WHERE url = ?",
             (now() + interval_s, url),
         )
 
-    def _pause(self, url: str, headers: Mapping[str, str]) -> None:
+    def pause(self, url: str, headers: Mapping[str, str] = NO_HEADERS) -> None:
         """Leaves the source alone for as long as it asks, and for longer after each refusal."""
         last_pause_s = self._db.scalar("SELECT pause_s FROM feed_state WHERE url = ?", (url,)) or 0
         doubled_s = min(MAX_PAUSE_S, max(FIRST_PAUSE_S, last_pause_s * 2))
@@ -141,7 +142,7 @@ def parse_bluesky(json_text: str, handle: str) -> list[Item]:
 
 def _rss_item(node: ElementTree.Element, source: str) -> Item:
     title = _clean(node.findtext("title") or "")
-    return Item(source, title, node.findtext("link").strip(), _t_rss(node.findtext("pubDate")))
+    return Item(source, title, node.findtext("link").strip(), t_written(node.findtext("pubDate")))
 
 
 def _bluesky_item(post: dict[str, Any], handle: str) -> Item:
@@ -161,7 +162,7 @@ def _clean(text: str) -> str:
     return " ".join(html.unescape(html.unescape(text)).split())
 
 
-def _t_rss(text: str | None) -> int:
+def t_written(text: str | None) -> int:
     try:
         return int(parsedate_to_datetime(text).timestamp())
     except (TypeError, ValueError):

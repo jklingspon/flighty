@@ -4,16 +4,18 @@ import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from typing import Any
 from xml.etree import ElementTree
 
 from curl_cffi import requests
 
 from flighty.app import App
 from flighty.clock import SECONDS_PER_DAY, SECONDS_PER_HOUR, now
-from flighty.config import CURRENCY
+from flighty.config import CURRENCY, MailAccount
 from flighty.db import insert_into, named, placeholders
 from flighty.tips import sources
 from flighty.tips.interests import Interests, load_interests
+from flighty.tips.mailbox import MAIL_FAILURES, read_mailbox
 from flighty.tips.sources import Fetcher, Item
 from flighty.tips.titles import is_gone, is_mistake, price_in
 
@@ -21,8 +23,14 @@ logger = logging.getLogger(__name__)
 FRESH_FOR_S = 12 * SECONDS_PER_HOUR
 SAME_DEAL_WITHIN_S = 3 * SECONDS_PER_DAY
 SHORTEST_TITLE_CHARS = 12
-SOURCE_FAILURES = (requests.RequestsError, ElementTree.ParseError, json.JSONDecodeError, KeyError)
-Reader = Callable[[Fetcher, str], list[Item]]
+SOURCE_FAILURES = (
+    requests.RequestsError,
+    ElementTree.ParseError,
+    json.JSONDecodeError,
+    KeyError,
+    *MAIL_FAILURES,
+)
+Reader = Callable[[Fetcher, Any], list[Item]]
 EARLIER_POST_OF_THE_DEAL = (
     "SELECT 1 FROM tip WHERE id < :id AND first_seen >= :since AND matched = :matched "
     "AND destinations = :destinations AND destinations != '' AND price = :price "
@@ -124,6 +132,8 @@ def _items(app: App) -> list[tuple[Item, bool]]:
     for setting, read, mistakes_only in readers:
         for address in _listed(app, setting):
             found += [(item, mistakes_only) for item in _read(read, fetcher, address)]
+    if app.env.mail:
+        found += [(item, False) for item in _read(read_mailbox, fetcher, app.env.mail)]
     return found
 
 
@@ -131,7 +141,7 @@ def _listed(app: App, setting: str) -> list[str]:
     return [entry.strip() for entry in app.settings.get(setting).split(",") if entry.strip()]
 
 
-def _read(read: Reader, fetcher: Fetcher, address: str) -> list[Item]:
+def _read(read: Reader, fetcher: Fetcher, address: str | MailAccount) -> list[Item]:
     try:
         return read(fetcher, address)
     except SOURCE_FAILURES as error:
