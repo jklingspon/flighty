@@ -30,8 +30,8 @@ The scanner does the following.
 - Sweeps the main airports of each destination group through Skiplagged about once an hour.
 - Searches exact dates on Google Flights for round trips, watched trips and confirmations.
 - Reads hidden-city fares from Skiplagged.
-- Reads published deals from fare blogs every 2 minutes and searches the same destination from
-  your airports.
+- Reads published deals from fare blogs and newsletters every 2 minutes and searches the same
+  destination from your airports.
 - Flags a price collapse when a route drops to half its usual sweep price.
 - Prices each watched trip over a grid of dates and stay lengths, as one ticket and as separate
   tickets.
@@ -75,7 +75,9 @@ to 127.0.0.1:8787.
 
 The script copies the project to `~/flighty` on the host, builds the image there and starts a
 container named `flighty` with host networking and the restart policy `unless-stopped`. The local
-`data` directory seeds the remote one on the first run and is never copied again.
+`data` directory seeds the remote one on the first run and is never copied again. Tokens and mail
+credentials go into `~/flighty/container.env` on the host, which the script passes to the container
+when it exists.
 
 ### systemd
 
@@ -111,6 +113,9 @@ Each command is run as `uv run --env-file .env flighty <command>`.
 | `TZ` | America/Los_Angeles | Time zone. The daily request budget resets at local midnight. |
 | `DISCORD_WEBHOOK_URL` | empty | Webhook for alerts. The setting `alert.discord_webhook_url` overrides it. |
 | `TRAVELPAYOUTS_TOKEN` | empty | Enables the Travelpayouts cached-fare feed. |
+| `FLIGHTY_MAIL_HOST` | empty | IMAP server of the newsletter mailbox. Empty turns the mailbox off. |
+| `FLIGHTY_MAIL_USER`, `FLIGHTY_MAIL_PASSWORD` | empty | Login of the mailbox. |
+| `FLIGHTY_MAIL_FOLDER` | INBOX | Folder the newsletters arrive in. |
 
 ## FILES
 
@@ -126,7 +131,8 @@ Moving flighty to another host means copying the data directory and `.env`.
 
 ## VIEWS
 
-The number keys 1 to 7 switch views. Every table sorts by a click on a column header.
+The number keys 1 to 7 switch views. Every table sorts by a click on a column header. A row takes two
+lines, and a header with two names sorts by either.
 
 ### 1 Feed
 
@@ -134,17 +140,21 @@ The screenshot under DESCRIPTION shows the Feed. It holds six panes.
 
 **deals** lists fares that scored as deals. A row reads as follows.
 
-    deal  LAX > FNC  Funchal  round trip, 7n  $792  typical $1,518  -48%  z -4.3  Sat 04/03/27 to Sat 04/10/27  TAP Portugal  econ  TP248 TP3831, leaves 4:30pm, 1 stop, 14h 50m, via LIS 1h 50m  live  3m  book
+    LAX > FNC         $792   $1,518   -48%   Sat 04/03/27 to Sat 04/10/27   TAP Portugal econ                                                     live             book
+    Funchal Portugal                  -4.3   7 nights                       TP248 TP3831, leaves 4:30pm, 1 stop, 14h 50m, via LIS 1h 50m   checked 3m ago
 
 The round trip from Los Angeles to Funchal costs $792. The usual price is $1,518, so the fare is
 48% below it and 4.3 deviations below typical (see SCORING). `live` means a search confirmed the
-fare 3 minutes ago, and `book` opens those flights on Google Flights. The `cheaper` column names another of your airports that has a lower live fare to
-the same place. The `missed` filter lists expired deals with the reason each one ended.
+fare 3 minutes ago, and `book` opens those flights on Google Flights. A carry-on fee is printed
+under the price. When another of your airports has a lower live fare to the same place, it is named
+under the usual price. The `missed` filter lists expired deals with the reason each one ended.
 
 **best now by group** lists complete trips per destination group, whether or not they are deals.
 
-    Pacific Northwest  round trip  LAX > SEA Wed 04/14/27  SEA > LAX Thu 04/22/27            8n  Frontier Airlines  -71%  $66  both flights
-                       2 one-ways  LAX > SEA Wed 06/02/27  SEA > LAX Wed 06/09/27 10:18am    7n  Frontier Airlines        $82  out $49  back $33
+    Pacific Northwest  round trip     LAX > SEA Wed 04/14/27            Frontier Airlines  1h  -18%  $66  both flights
+                       8 nights       SEA > LAX Thu 04/22/27            +$120 bag
+                       two one-ways   LAX > SEA Wed 06/02/27            Frontier Airlines  2h        $82  out $49
+                       7 nights       SEA > LAX Wed 06/09/27 10:18am    +$120 bag                         back $33
 
 The first row is the most underpriced round-trip ticket of the group. The second row joins the
 most underpriced one-way out with the cheapest one-way home found 4 or 7 nights later. The total
@@ -164,15 +174,22 @@ Google requests used today against the daily budget.
 ![Radar view](docs/screenshots/radar.png)
 
 A world map of the best fare per destination from the selected origins, and the same fares as a
-ranked table.
+ranked table. **cheap months** shows, for each destination group, how far the prices of a departure
+month lie above or below the group's price over the whole year.
+
+    group    Dec  Jan  Feb  Mar  Apr  May  Jun  Jul  Aug  Sep  Oct  Nov
+    Japan    +13  -14   -9   +2    0  +10  +15  +11   -5  -11   -2   -5
+
+A trip to Japan in January costs 14% less than the average month. A month with fewer than 8 priced
+trips stays blank.
 
 ### 3 Route
 
 ![Route view](docs/screenshots/route.png)
 
-One origin and destination pair. The panes show round trips by departure date and length, the
-cheapest price per trip length, price history, one-way fares by departure date, the booking window
-from the timing model, the cheapest current fares, and the tracked flights of the route with the
+One origin and destination pair. The panes show the cheapest current fares, the usual prices, price
+history, round trips by departure date and length, the cheapest price per trip length, one-way fares
+by departure date, the booking window from the timing model, and the tracked flights of the route with the
 first, lowest and current price of each flight number. `sweep dates` queues searches over the
 travel horizon for this route.
 
@@ -352,11 +369,17 @@ trust.
 ## PUBLISHED DEALS
 
 People find most mistake fares before any scan does. flighty reads deal feeds (`tips.feeds`), the
-Secret Flying pages (`tips.pages`), Bluesky accounts (`tips.bluesky`) and general travel blogs
-(`tips.news_feeds`) every 2 minutes. General blogs are kept only when a post says mistake fare,
+Secret Flying pages (`tips.pages`), Bluesky accounts (`tips.bluesky`), general travel blogs
+(`tips.news_feeds`) and a newsletter mailbox every 2 minutes. General blogs are kept only when a post says mistake fare,
 error fare or pricing error. A source that has not changed answers with an empty reply. The Secret
 Flying pages are read once an hour. A source that answers with an HTTP error is left alone for 15
 minutes, or for as long as it asks, and the pause doubles up to 6 hours while the errors continue.
+
+The mailbox is one you subscribe to fare newsletters with and use for nothing else. Set the
+`FLIGHTY_MAIL` variables (see ENVIRONMENT) to turn it on. flighty reads the unread messages of the
+folder over IMAP, which marks them as read. The subject line is read as the title of the deal and
+the first link of the text as its address. A subject that names no city or country is stored and
+raises no alert. A server that refuses the login is tried again after 15 minutes.
 
 Each title is split into a departure and an arrival. "ERROR FARE: Paris, France to Los Angeles, USA
 for only €198" is a fare from Paris, so it raises no alert for an owner in Los Angeles. Cities are
@@ -606,6 +629,7 @@ of every request and response is served at `/api/openapi.json`.
 | `GET /api/deals` | Deals, filtered by `state`. |
 | `GET /api/best-now` | Complete trips per destination group. |
 | `GET /api/radar` | Best fare per destination from the given origins. |
+| `GET /api/seasons` | Price of each departure month against the year, per destination group. |
 | `GET /api/route` | Fares, history, timing and tracked flights of one route. |
 | `GET /api/collapses` | Sentinel hits. |
 | `GET /api/hunts` | Cheapest date pairs and split plans of each watch rule. |
@@ -674,7 +698,9 @@ variable `FLIGHTY_API` points it at a running flighty.
   fees are a hand-kept table in `src/flighty/bags.py`. They change with the route and the day of
   purchase, which the table ignores.
 - Scans price economy for one adult. Business class appears only in the sentinel sweep.
-- Multi-city tickets on one booking are not priced.
+- Multi-city tickets on one booking are not priced, because Google returns them only to a request
+  signed by its own page. A watch rule prices flying into one airport and home from another as
+  separate one-way tickets.
 - Deals are scored per route and date pair. The flight log records prices per flight number and
   does not yet feed the score.
 - Fares from Explore sweeps carry no departure time and no flight number.
