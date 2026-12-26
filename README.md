@@ -448,7 +448,8 @@ weight, so Europe with 251 airports and Seattle with one get the shares you gave
 sampling then picks a slice within the group. It favours slices that recently produced deals or new
 lows, main airports and slices not visited for a while.
 
-Searches that something else asked for wait in a priority queue and run before the next slice. A
+Searches that something else asked for wait in a priority queue. Every fourth Google request is a
+slice, and the others come from the queue while it holds any. Priority 10 never waits for a slice. A
 search that gets no answer is tried again after 10 minutes and dropped after the third attempt. A
 search still waiting after 3 days is dropped too.
 

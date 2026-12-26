@@ -63,6 +63,7 @@ MAX_THROTTLE_WAIT_S = 2.0
 STOP_WAIT_S = 10.0
 ARM_REFRESH_S = 600
 SWEEP_TURNS_PER_ARM = 3
+GOOGLE_TURNS_PER_ARM = 4
 LANE_STALLED_AFTER_S = 900.0
 SEARCH_RECORDERS = (
     sentinel.record,
@@ -94,6 +95,7 @@ class Scanner:
         self._arms_built_at = 0.0
         self._arms_lock = threading.Lock()
         self._maintenance = Maintenance(app)
+        self._google_turns = 0
         self._explore_turns = 0
         self._skiplagged_turns = 0
         self._t_last_progress: dict[str, float] = {}
@@ -145,10 +147,17 @@ class Scanner:
         is_urgent = job is not None and job.is_urgent
         if not is_urgent and verify_next_deal(app, self._prober):
             return True
-        if job:
-            self._run_search_job(job)
-            return True
-        return self._run_next_arm("google")
+        if job is None or (not is_urgent and self._is_arm_turn()):
+            return self._run_next_arm("google")
+        self._run_search_job(job)
+        return True
+
+    def _is_arm_turn(self) -> bool:
+        """The queue is rarely empty, so the watched groups get a fixed share of the turns."""
+        if not self._app.settings.get("scan.enabled"):
+            return False
+        self._google_turns += 1
+        return self._google_turns % GOOGLE_TURNS_PER_ARM == 0
 
     def explore_step(self) -> bool:
         if self._prober.budget_spent() or not self._app.settings.get("scan.enabled"):

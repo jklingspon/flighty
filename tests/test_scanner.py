@@ -254,6 +254,26 @@ def test_the_google_lane_takes_its_pace_from_the_settings(app, google):
     assert app.throttles["google"].min_interval_s == 1.5
 
 
+def test_every_fourth_turn_goes_to_the_watched_groups_however_long_the_queue_is(app, google):
+    watch_tokyo_from_san_diego(app)
+    for _ in range(8):
+        jobs.enqueue_search(app.db, TOKYO, 5.0, "check")
+    scanner = Scanner(app)
+    for _ in range(8):
+        scanner.google_step()
+    assert probe_purposes(app).count("scan") == 2
+
+
+def test_urgent_checks_do_not_wait_for_the_turn_of_a_scan(app, google):
+    watch_tokyo_from_san_diego(app)
+    for _ in range(8):
+        jobs.enqueue_search(app.db, TOKYO, jobs.TIP_PRIORITY, "sentinel:1")
+    scanner = Scanner(app)
+    for _ in range(8):
+        scanner.google_step()
+    assert "scan" not in probe_purposes(app)
+
+
 def test_the_check_of_a_collapse_goes_before_a_deal_due_for_verification(app, google):
     ingest_quotes(app, [quote(40.0, "KIX", source="skiplagged")])
     jobs.enqueue_search(app.db, TOKYO, jobs.TIP_PRIORITY, "sentinel:1")
