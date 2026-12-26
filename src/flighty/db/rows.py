@@ -217,6 +217,13 @@ class StoredRule(TableRow):
     max_price: float
     max_stops: int
     enabled: int
+    return_by: str
+    weekdays: str
+    leave_after: str
+    leave_before: str
+    max_hours: int
+    avoid_airlines: str
+    with_bag: int
 
 
 @dataclass(frozen=True)

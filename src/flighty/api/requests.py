@@ -1,16 +1,27 @@
 """The JSON bodies the write routes accept. A body that does not fit is answered with 422."""
 
-from datetime import date
+import re
+from datetime import date, time
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
+from flighty.alerts.trip_limits import WEEKDAYS
 from flighty.chain.solver import MAX_STOPS
 from flighty.db import ColumnValue
 from flighty.trip import Trip
 
 DEFAULT_MAX_NIGHTS = 365
 DEFAULT_MAX_STOPS = 2
+DAY_NAME_CHARS = 3
+CLOCK_FORMAT = "%H:%M"
 
 
 def _blank_as_none(value: Any) -> Any:
@@ -21,10 +32,30 @@ def _iso_or_blank(day: date | None) -> str:
     return day.isoformat() if day else ""
 
 
+def _clock_or_blank(clock: time | None) -> str:
+    return clock.strftime(CLOCK_FORMAT) if clock else ""
+
+
+def _weekday_list(text: str) -> str:
+    """Day names in any case, such as "Fri, saturday", as the short names stored with a rule."""
+    named = [word[:DAY_NAME_CHARS].lower() for word in re.findall(r"\w+", text)]
+    unknown = [day for day in named if day not in WEEKDAYS]
+    if unknown:
+        raise ValueError(f"not a weekday: {', '.join(unknown)}")
+    return ", ".join(day for day in WEEKDAYS if day in named)
+
+
+def _airline_list(text: str) -> str:
+    return ", ".join(re.findall(r"\w+", text.upper()))
+
+
 Filled = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 AirportCode = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1)]
 AirlineCode = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True)]
 OptionalDate = Annotated[date | None, BeforeValidator(_blank_as_none)]
+OptionalClock = Annotated[time | None, BeforeValidator(_blank_as_none)]
+Weekdays = Annotated[str, AfterValidator(_weekday_list)]
+AirlineCodes = Annotated[str, AfterValidator(_airline_list)]
 Count = Annotated[int, Field(ge=0)]
 OptionalCount = Annotated[Count | None, BeforeValidator(_blank_as_none)]
 
@@ -100,6 +131,13 @@ class RuleFields(BaseModel):
     max_price: float = Field(gt=0)
     max_stops: Count = DEFAULT_MAX_STOPS
     enabled: bool = True
+    return_by: OptionalDate = None
+    weekdays: Weekdays = ""
+    leave_after: OptionalClock = None
+    leave_before: OptionalClock = None
+    max_hours: OptionalCount = None
+    avoid_airlines: AirlineCodes = ""
+    with_bag: bool = False
 
     def columns(self) -> dict[str, ColumnValue]:
         limits = {
@@ -107,6 +145,10 @@ class RuleFields(BaseModel):
             "depart_to": _iso_or_blank(self.depart_to),
             "min_nights": self.min_nights or 0,
             "max_nights": self.max_nights or DEFAULT_MAX_NIGHTS,
+            "return_by": _iso_or_blank(self.return_by),
+            "leave_after": _clock_or_blank(self.leave_after),
+            "leave_before": _clock_or_blank(self.leave_before),
+            "max_hours": self.max_hours or 0,
         }
         return self.model_dump() | limits
 

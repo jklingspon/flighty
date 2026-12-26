@@ -1,8 +1,9 @@
 """Watch rules: trips wanted at or below a price, matched against confirmed quotes."""
 
 from dataclasses import dataclass
-from operator import attrgetter
 
+from flighty.alerts.trip_limits import NO_LIMITS, TripLimits, limits_of
+from flighty.bags import price_with_bag
 from flighty.clock import nights_between, now, today
 from flighty.db import Database, insert_into, named, set_to_inserted
 from flighty.db.rows import StoredRule
@@ -57,27 +58,31 @@ class WatchRule:
     max_nights: int
     max_price: float
     max_stops: int
+    limits: TripLimits = NO_LIMITS
 
     def matches(self, quote: Quote) -> bool:
-        return self._covers_route(quote) and self._covers_dates(quote) and self._accepts(quote)
+        return (
+            self._covers_route(quote)
+            and self.allows_dates(quote.depart_date, quote.return_date)
+            and self.limits.allow_flight(quote)
+            and self._accepts(quote)
+        )
+
+    def allows_dates(self, depart_date: str, return_date: str) -> bool:
+        too_early = bool(self.depart_from) and depart_date < self.depart_from
+        too_late = bool(self.depart_to) and depart_date > self.depart_to
+        if too_early or too_late or not self.limits.allow_dates(depart_date, return_date):
+            return False
+        nights = nights_between(depart_date, return_date) if return_date else self.min_nights
+        return self.min_nights <= nights <= self.max_nights
 
     def _covers_route(self, quote: Quote) -> bool:
         on_route = quote.origin in self.origins and quote.destination in self.destinations
         return on_route and self.trip in (ANY_TRIP, quote.kind)
 
-    def _covers_dates(self, quote: Quote) -> bool:
-        too_early = bool(self.depart_from) and quote.depart_date < self.depart_from
-        too_late = bool(self.depart_to) and quote.depart_date > self.depart_to
-        if too_early or too_late:
-            return False
-        if quote.kind == ONE_WAY:
-            return True
-        nights = nights_between(quote.depart_date, quote.return_date)
-        return self.min_nights <= nights <= self.max_nights
-
     def _accepts(self, quote: Quote) -> bool:
         few_enough_stops = quote.stops is None or quote.stops <= self.max_stops
-        return quote.price <= self.max_price and few_enough_stops
+        return self.limits.price_of(quote) <= self.max_price and few_enough_stops
 
 
 @dataclass(frozen=True)
@@ -97,7 +102,7 @@ def load_rules(db: Database, index: AirportIndex) -> list[WatchRule]:
 
 def new_matches(db: Database, rules: list[WatchRule], quotes: list[Quote]) -> list[Match]:
     """Stores what confirmed quotes say about each rule and returns the matches to announce."""
-    cheapest_first = sorted(quotes, key=attrgetter("price"))
+    cheapest_first = sorted(quotes, key=price_with_bag)
     confirmed = [quote for quote in cheapest_first if quote.source == LIVE_SOURCE]
     announcements = []
     with db.transaction():
@@ -132,6 +137,7 @@ def _resolved(index: AirportIndex, stored: StoredRule) -> WatchRule:
         max_nights=stored.max_nights,
         max_price=stored.max_price,
         max_stops=stored.max_stops,
+        limits=limits_of(stored),
     )
 
 

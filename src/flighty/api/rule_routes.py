@@ -20,6 +20,13 @@ RULE_COLUMNS = (
     "max_price",
     "max_stops",
     "enabled",
+    "return_by",
+    "weekdays",
+    "leave_after",
+    "leave_before",
+    "max_hours",
+    "avoid_airlines",
+    "with_bag",
 )
 INSERT_RULE = insert_into("watch_rule", RULE_COLUMNS)
 UPDATE_RULE = f"UPDATE watch_rule SET {set_by_name(RULE_COLUMNS)} WHERE id = :id"

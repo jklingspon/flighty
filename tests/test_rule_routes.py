@@ -21,6 +21,7 @@ INCOMPLETE_RULES = {
     "a first day that is no date": TOKYO | {"depart_from": "next spring"},
     "stops that are no number": TOKYO | {"max_stops": None},
     "a switch that is neither on nor off": TOKYO | {"enabled": "sometimes"},
+    "a day that does not exist": TOKYO | {"weekdays": "Fri, Caturday"},
     "a body that is no object": "Tokyo",
 }
 ID_OF_NO_RULE = 999
@@ -58,10 +59,20 @@ def test_a_rule_keeps_the_limits_the_request_names(client):
         "max_nights": 12,
         "max_stops": 0,
         "enabled": False,
+        "return_by": "2099-05-02",
+        "leave_after": "09:00",
+        "leave_before": "20:30",
+        "max_hours": 14,
+        "with_bag": True,
     }
     rule = create(client, **limits)
-    assert {field: rule[field] for field in limits} == limits | {"enabled": 0}
+    assert {field: rule[field] for field in limits} == limits | {"enabled": 0, "with_bag": 1}
     assert client.get("/api/rules").json() == [rule]
+
+
+def test_days_and_airlines_may_be_written_in_any_case(client):
+    rule = create(client, weekdays="Saturday fri", avoid_airlines="f9 nk")
+    assert (rule["weekdays"], rule["avoid_airlines"]) == ("fri, sat", "F9, NK")
 
 
 @pytest.mark.parametrize("body", INCOMPLETE_RULES.values(), ids=INCOMPLETE_RULES.keys())
@@ -122,7 +133,7 @@ def test_matches_are_listed_cheapest_first_with_their_rule(app, client):
     cheap, dear = client.get("/api/rules/matches").json()
     assert (cheap["price"], cheap["rule"], cheap["max_price"]) == (610.0, "Tokyo", 700.0)
     assert (cheap["nights"], cheap["airline"], cheap["bag_fee"]) == (7, "", 0)
-    assert cheap["link"] == search_link(Trip("LAX", "NRT", "2099-03-10", "2099-03-17"), "USD")
+    assert cheap["link"] == search_link(Trip("LAX", "NRT", "2099-03-10", "2099-03-17"))
     assert (dear["airline"], dear["bag_fee"], dear["link"]) == ("Spirit Airlines", 55, STORED_LINK)
     assert (dear["nights"], dear["stops"], dear["city"]) == (None, 1, "Tokyo")
 

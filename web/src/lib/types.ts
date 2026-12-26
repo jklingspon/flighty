@@ -279,13 +279,23 @@ type WatchRuleFields = {
   max_price: number;
   max_stops: number;
   enabled: boolean;
+  return_by: string;
+  weekdays: string;
+  leave_after: string;
+  leave_before: string;
+  max_hours: number;
+  avoid_airlines: string;
+  with_bag: boolean;
 };
 
 export type WatchRule = WatchRuleFields & { id: number; matches: number; best: number | null };
 
 export type WatchRuleDraft = WatchRuleFields & { id: null };
 
-export type StoredWatchRule = Omit<WatchRule, 'enabled'> & { enabled: number };
+export type StoredWatchRule = Omit<WatchRule, 'enabled' | 'with_bag'> & {
+  enabled: number;
+  with_bag: number;
+};
 
 export type SettingValue = string | number | boolean;
 

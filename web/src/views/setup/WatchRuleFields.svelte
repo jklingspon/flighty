@@ -2,7 +2,23 @@
   import { tripKindName } from '../../lib/format';
   import type { WatchRule, WatchRuleDraft } from '../../lib/types';
 
-  let { rule = $bindable(), onchange }: { rule: Rule; onchange?: () => void } = $props();
+  let {
+    rule = $bindable(),
+    onchange,
+    onlimits,
+  }: { rule: Rule; onchange?: () => void; onlimits: () => void } = $props();
+
+  const limitCount = $derived(
+    [
+      rule.return_by,
+      rule.weekdays,
+      rule.leave_after,
+      rule.leave_before,
+      rule.max_hours,
+      rule.avoid_airlines,
+      rule.with_bag,
+    ].filter(Boolean).length,
+  );
 </script>
 
 <td>
@@ -82,6 +98,9 @@
     aria-label="most stops"
     {onchange}
   />
+</td>
+<td>
+  <button class="link" onclick={onlimits}>{limitCount ? `${limitCount} set` : 'none'}</button>
 </td>
 <td>
   <input type="checkbox" bind:checked={rule.enabled} aria-label="enabled" {onchange} />

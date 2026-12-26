@@ -7,6 +7,7 @@
   import { ListEditor } from '../../lib/listEditor';
   import type { StoredWatchRule, WatchRule, WatchRuleDraft } from '../../lib/types';
   import WatchRuleFields from './WatchRuleFields.svelte';
+  import WatchRuleLimits from './WatchRuleLimits.svelte';
 
   const COLUMNS = [
     'name',
@@ -17,6 +18,7 @@
     'nights',
     'alert under',
     'max stops',
+    'limits',
     'on',
     'found',
     '',
@@ -30,6 +32,7 @@
   let rules = $state<WatchRule[]>([]);
   let offeredOrigins = '';
   let draft = $state(emptyRule());
+  let openLimits = $state<(number | null)[]>([]);
 
   const loading = createAttempt(loadFailure);
   const editor = new ListEditor('rules', acceptRules, (outcome) => onreport(outcome));
@@ -48,11 +51,28 @@
       max_price: 600,
       max_stops: 1,
       enabled: true,
+      return_by: '',
+      weekdays: '',
+      leave_after: '',
+      leave_before: '',
+      max_hours: 0,
+      avoid_airlines: '',
+      with_bag: false,
     };
   }
 
   function acceptRules(stored: StoredWatchRule[]): void {
-    rules = stored.map((rule) => ({ ...rule, enabled: Boolean(rule.enabled) }));
+    rules = stored.map((rule) => ({
+      ...rule,
+      enabled: Boolean(rule.enabled),
+      with_bag: Boolean(rule.with_bag),
+    }));
+  }
+
+  function toggleLimits(id: number | null): void {
+    openLimits = openLimits.includes(id)
+      ? openLimits.filter((open) => open !== id)
+      : [...openLimits, id];
   }
 
   function foundLabel(rule: WatchRule): string {
@@ -94,16 +114,32 @@
     <tbody>
       {#each rules as rule, position (rule.id)}
         <tr>
-          <WatchRuleFields bind:rule={rules[position]} onchange={() => editor.save(rule)} />
+          <WatchRuleFields
+            bind:rule={rules[position]}
+            onchange={() => editor.save(rule)}
+            onlimits={() => toggleLimits(rule.id)}
+          />
           <td class="dim">{foundLabel(rule)}</td>
           <td><button class="warn" onclick={() => editor.remove(rule)}>remove</button></td>
         </tr>
+        {#if openLimits.includes(rule.id)}
+          <tr>
+            <td colspan={COLUMNS.length}>
+              <WatchRuleLimits bind:rule={rules[position]} onchange={() => editor.save(rule)} />
+            </td>
+          </tr>
+        {/if}
       {/each}
       <tr class="draft">
-        <WatchRuleFields bind:rule={draft} />
+        <WatchRuleFields bind:rule={draft} onlimits={() => toggleLimits(draft.id)} />
         <td class="dim">new trip</td>
         <td><button class="active" onclick={addRule}>add</button></td>
       </tr>
+      {#if openLimits.includes(draft.id)}
+        <tr>
+          <td colspan={COLUMNS.length}><WatchRuleLimits bind:rule={draft} /></td>
+        </tr>
+      {/if}
     </tbody>
   </table>
 </Panel>

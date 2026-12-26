@@ -6,7 +6,7 @@ import { alerts, bodyRows, cellTexts, enter, pane, press, textOf } from '../test
 import Setup from './Setup.svelte';
 
 const AIRPORTS_FOUND_COLUMN = 4;
-const RULE_FOUND_COLUMN = 9;
+const RULE_FOUND_COLUMN = 10;
 const BUDGET_NOTE = 'Google requests per day';
 const SCAN_NOTE = 'run exploratory scans (verification and queued searches always run)';
 const JAPAN_AIRPORTS = 'NRT HND KIX ITM NGO FUK CTS OKA SDJ HIJ KOJ KMJ NGS OIT'.split(' ');
@@ -278,6 +278,13 @@ describe('watch rules', () => {
       max_price: 600,
       max_stops: 1,
       enabled: true,
+      return_by: '',
+      weekdays: '',
+      leave_after: '',
+      leave_before: '',
+      max_hours: 0,
+      avoid_airlines: '',
+      with_bag: false,
     });
     expect(values(rules(), 'rule name')).toEqual(['Japan in spring', 'Lisbon', '']);
     expect(draftField(rules(), 'origins').value).toBe('SAN, LAX');
@@ -296,7 +303,12 @@ describe('watch rules', () => {
     const api = await renderSetup({ 'PUT rules/1': () => [SPRING] });
     await enter(fields(rules(), 'highest price')[0], '650');
     await screen.findByText('saved Japan in spring');
-    expect(api.sent('PUT rules/1')[0].body).toEqual({ ...SPRING, max_price: 650, enabled: true });
+    expect(api.sent('PUT rules/1')[0].body).toEqual({
+      ...SPRING,
+      max_price: 650,
+      enabled: true,
+      with_bag: false,
+    });
   });
 
   it('sends every edited field of a rule', async () => {
@@ -328,7 +340,35 @@ describe('watch rules', () => {
       max_nights: 10,
       max_stops: 0,
       enabled: false,
+      with_bag: false,
     });
+  });
+
+  it('opens the further limits of a rule and saves them', async () => {
+    const api = await renderSetup({ 'PUT rules/1': unanswered });
+    expect(within(rules()).queryByLabelText(/back by/)).toBeNull();
+    await fireEvent.click(within(rules()).getAllByRole('button', { name: 'none' })[0]);
+    await enter(within(rules()).getByLabelText(/leaving on/), 'Fri, Sat');
+    await enter(within(rules()).getByLabelText(/longest flight/), '14');
+    await fireEvent.click(within(rules()).getByLabelText(/carry-on/));
+    expect(api.sent('PUT rules/1').at(-1)?.body).toEqual({
+      ...SPRING,
+      enabled: true,
+      weekdays: 'Fri, Sat',
+      max_hours: 14,
+      with_bag: true,
+    });
+    await press(rules(), '3 set');
+    expect(within(rules()).queryByLabelText(/back by/)).toBeNull();
+  });
+
+  it('offers the further limits for a new rule', async () => {
+    const api = await renderSetup({ 'POST rules': () => [SPRING] });
+    await type(draftField(rules(), 'rule name'), 'Lisbon');
+    await fireEvent.click(within(rules()).getAllByRole('button', { name: 'none' })[1]);
+    await enter(within(rules()).getByLabelText(/without airlines/), 'F9');
+    await press(rules(), 'add');
+    expect(api.sent('POST rules')[0].body).toMatchObject({ avoid_airlines: 'F9' });
   });
 
   it('removes a rule', async () => {

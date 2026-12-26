@@ -1,5 +1,7 @@
 from dataclasses import replace
 
+import pytest
+
 from flighty.alerts.rules import load_rules, new_matches, unconfirmed_matches
 from flighty.db import insert_into
 from flighty.providers import Quote
@@ -18,8 +20,9 @@ RULE = {
 }
 
 
-def add_rule(app) -> None:
-    app.db.execute(insert_into("watch_rule", tuple(RULE)), RULE)
+def add_rule(app, **limits: str | int) -> None:
+    rule = RULE | limits
+    app.db.execute(insert_into("watch_rule", tuple(rule)), rule)
 
 
 def tokyo(price: float, back: str = "2099-03-19", stops: int = 0, source: str = "google") -> Quote:
@@ -61,6 +64,43 @@ def test_trips_outside_the_rule_are_ignored(app):
     assert announced(app, tokyo(650.0, back="2099-03-12")) == 0
     assert announced(app, tokyo(650.0, stops=2)) == 0
     assert announced(app, tokyo(650.0, back="")) == 0
+
+
+@pytest.mark.parametrize(
+    ("limits", "refused"),
+    [
+        ({"return_by": "2099-03-18"}, {}),
+        ({"weekdays": "fri, sat"}, {}),
+        ({"leave_after": "09:00"}, {"t_depart": "06:30"}),
+        ({"leave_before": "20:00"}, {"t_depart": "23:50"}),
+        ({"max_hours": 11}, {"duration_min": 700}),
+        ({"avoid_airlines": "F9, ZG"}, {}),
+        ({"with_bag": 1, "max_price": 660.0}, {}),
+    ],
+)
+def test_a_trip_beyond_a_limit_of_the_rule_is_ignored(app, limits, refused):
+    add_rule(app, **limits)
+    assert announced(app, replace(tokyo(650.0), **refused)) == 0
+
+
+def test_a_trip_within_every_limit_is_announced(app):
+    add_rule(
+        app,
+        return_by="2099-03-19",
+        weekdays="mon, fri",
+        leave_after="09:00",
+        leave_before="20:00",
+        max_hours=12,
+        avoid_airlines="F9",
+        with_bag=1,
+        max_price=720.0,
+    )
+    assert announced(app, replace(tokyo(650.0), t_depart="09:40")) == 1
+
+
+def test_a_detail_the_source_left_out_is_no_reason_to_ignore_a_trip(app):
+    add_rule(app, leave_after="09:00", max_hours=11)
+    assert announced(app, replace(tokyo(650.0), duration_min=None)) == 1
 
 
 def test_match_is_dropped_when_the_price_rises_above_the_ceiling(app):

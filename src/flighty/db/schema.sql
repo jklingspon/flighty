@@ -208,7 +208,14 @@ CREATE TABLE IF NOT EXISTS watch_rule (
     max_nights INTEGER NOT NULL DEFAULT 365,
     max_price REAL NOT NULL,
     max_stops INTEGER NOT NULL DEFAULT 2,
-    enabled INTEGER NOT NULL DEFAULT 1
+    enabled INTEGER NOT NULL DEFAULT 1,
+    return_by TEXT NOT NULL DEFAULT '',
+    weekdays TEXT NOT NULL DEFAULT '',
+    leave_after TEXT NOT NULL DEFAULT '',
+    leave_before TEXT NOT NULL DEFAULT '',
+    max_hours INTEGER NOT NULL DEFAULT 0,
+    avoid_airlines TEXT NOT NULL DEFAULT '',
+    with_bag INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS rule_match (
