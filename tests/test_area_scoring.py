@@ -9,7 +9,7 @@ TOKYO_FROM_SAN_USD = 1500.0
 
 def remember_typical_price(app, origin: str, price: float) -> None:
     app.db.execute(
-        "INSERT OR REPLACE INTO route_stat VALUES (?, 'NRT', 'rt', 200, ?, 0.1, ?, ?)",
+        "INSERT OR REPLACE INTO route_stat VALUES (?1, 'NRT', 'rt', 200, ?2, ?2, 0.1, ?3, ?4)",
         (origin, math.log(price), price, now()),
     )
 
@@ -29,7 +29,7 @@ def test_the_spread_stays_that_of_the_fare_s_own_route(app):
     seed_default_groups(app.db)
     remember_typical_price(app, "LAX", TOKYO_FROM_LAX_USD)
     app.db.execute(
-        "INSERT INTO route_stat VALUES ('SAN', 'NRT', 'rt', 200, ?, 0.4, ?, ?)",
+        "INSERT INTO route_stat VALUES ('SAN', 'NRT', 'rt', 200, ?1, ?1, 0.4, ?2, ?3)",
         (math.log(TOKYO_FROM_SAN_USD), TOKYO_FROM_SAN_USD, now()),
     )
     steady = app.scorer.score("LAX", "NRT", "rt", 400.0)

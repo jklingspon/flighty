@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from flighty.app import App
+from flighty.bags import carry_on_fee, price_with_bag
 from flighty.chain.solver import HOME, Itinerary, Leg, Stay, solve_chain
 from flighty.db import placeholders
 from flighty.db.rows import Fare
@@ -60,6 +61,7 @@ class PlannedLeg:
     date: str
     price: float
     airline: str
+    bag_fee: int
     stops: int | None
     duration_min: int | None
     via: str
@@ -71,6 +73,7 @@ class PlannedLeg:
 @dataclass(frozen=True)
 class PlannedItinerary:
     total: float
+    bag_fees: int
     order: list[str]
     legs: list[PlannedLeg]
 
@@ -95,7 +98,7 @@ class CostTable:
 
     def get_leg(self, source: int, target: int, day: int) -> Leg | None:
         fare = self.fares.get((source, target, day))
-        return Leg(fare.price, fare.origin, fare.destination, day) if fare else None
+        return Leg(price_with_bag(fare), fare.origin, fare.destination, day) if fare else None
 
     def fare_of(self, leg: Leg) -> Fare:
         return self._flown[(leg.origin, leg.destination, leg.day)]
@@ -164,7 +167,7 @@ def _cost_table(app: App, nodes: list[Node], request: ChainRequest) -> CostTable
         day = request.day_of(fare.depart_date)
         for source, target in _pairs_flown(nodes, fare):
             hop = (source, target, day)
-            if hop not in cheapest or fare.price < cheapest[hop].price:
+            if hop not in cheapest or price_with_bag(fare) < price_with_bag(cheapest[hop]):
                 cheapest[hop] = fare
     return CostTable(cheapest)
 
@@ -191,10 +194,12 @@ def _pairs_flown(nodes: list[Node], fare: Fare) -> list[tuple[int, int]]:
 def _planned(
     app: App, itinerary: Itinerary, table: CostTable, request: ChainRequest
 ) -> PlannedItinerary:
+    legs = [_planned_leg(app, table.fare_of(leg)) for leg in itinerary.legs]
     return PlannedItinerary(
-        total=itinerary.total,
+        total=sum(leg.price for leg in legs),
+        bag_fees=sum(leg.bag_fee for leg in legs),
         order=[request.stop_specs[city - 1] for city in itinerary.order],
-        legs=[_planned_leg(app, table.fare_of(leg)) for leg in itinerary.legs],
+        legs=legs,
     )
 
 
@@ -206,6 +211,7 @@ def _planned_leg(app: App, fare: Fare) -> PlannedLeg:
         date=fare.depart_date,
         price=fare.price,
         airline=airline_name(fare.carrier),
+        bag_fee=carry_on_fee(fare.carrier, ""),
         stops=fare.stops,
         duration_min=fare.duration_min,
         via=fare.via,

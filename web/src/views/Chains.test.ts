@@ -15,6 +15,7 @@ const DEFAULT_STOPS = [
 
 const VIA_SEATTLE_FIRST = {
   total: 310,
+  bag_fees: 0,
   order: ['LAX', 'SEA', 'YVR', 'LAX'],
   legs: [
     chainLeg(),
@@ -24,6 +25,7 @@ const VIA_SEATTLE_FIRST = {
 };
 const VIA_VANCOUVER_FIRST = {
   total: 342,
+  bag_fees: 90,
   order: ['LAX', 'YVR', 'SEA', 'LAX'],
   legs: [chainLeg({ destination: 'YVR', price: 342 })],
 };
@@ -116,7 +118,7 @@ describe('Chains', () => {
     const itineraries = textOf(pane('itineraries'));
     expect(itineraries).toContain('fare coverage 5/6');
     expect(itineraries).toContain('#1 $310 LAX > SEA > YVR > LAX');
-    expect(itineraries).toContain('#2 $342 LAX > YVR > SEA > LAX');
+    expect(itineraries).toContain('#2 $342 +$90 carry-on LAX > YVR > SEA > LAX');
     expect(cellTexts(bodyRows(pane('itineraries'))[1])).toEqual([
       'SEA > YVR',
       'Thu 06/04/26',

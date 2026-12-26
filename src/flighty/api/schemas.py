@@ -194,6 +194,7 @@ class CompleteTrip(BaseModel):
     nights: int | None
     airlines: str
     bag_fees: int
+    seen_at: int
     link: str
     city: str
 

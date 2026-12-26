@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 Params = Sequence[Any] | Mapping[str, Any]
+ColumnValue = str | float | int | None
 BUSY_TIMEOUT_S = 30
 TABLE_NAMES_SQL = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
 

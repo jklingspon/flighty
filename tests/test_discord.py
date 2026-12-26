@@ -45,6 +45,12 @@ DEAL_DEFAULTS = {
     "alerted_price": None,
     "discord_message_id": None,
     "pushed_price": None,
+    "duration_min": 800,
+    "t_depart": "",
+    "flight_numbers": "",
+    "link": "",
+    "opened_tier": "deal",
+    "opened_source": "google",
 }
 
 

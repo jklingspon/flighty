@@ -1,7 +1,7 @@
 """Expected price per route: route history shrunk toward a distance prior.
 
-A fare from one home airport is scored against the lowest expectation among the home airports
-whose own prices are known.
+Prices are compared with the carry-on fee of their airline included. A fare from one home airport
+is scored against the lowest expectation among the home airports whose own prices are known.
 """
 
 import math
@@ -15,6 +15,7 @@ import numpy as np
 
 from flighty.analysis.insight import PriceRange, Route, typical_ranges
 from flighty.analysis.season import Seasons
+from flighty.bags import CARRY_ON_FEE_SQL, price_with_bag
 from flighty.clock import SECONDS_PER_DAY, now
 from flighty.db import Database, named, upsert_into, value_rows
 from flighty.db.rows import FittedPrior, RouteStat
@@ -32,10 +33,15 @@ MIN_OBSERVATIONS_PER_ROUTE = 3
 FALLBACK_KM = 3000.0
 INSIGHT_HISTORY_CREDIT = 8
 HOME_AIRPORTS_FRESH_S = 60
-DatedPrice = tuple[str, float]
 ROUTE_KEY = ("origin", "destination", "kind")
 STORE_ROUTE_STAT = upsert_into(RouteStat.TABLE, RouteStat.column_names(), key=ROUTE_KEY)
 STORE_PRIOR = upsert_into(FittedPrior.TABLE, FittedPrior.column_names(), key=("kind",))
+
+
+class SeenPrice(NamedTuple):
+    depart_date: str
+    price: float
+    with_bag: float
 
 
 @dataclass(frozen=True)
@@ -106,7 +112,7 @@ class Scorer:
         return [
             expectations[quote.route]
             .in_month(self.seasons.offset(quote.route, quote.depart_date))
-            .score(quote.price)
+            .score(price_with_bag(quote))
             for quote in quotes
         ]
 
@@ -203,7 +209,7 @@ def _centred_on_cheapest(
     return own[route]._replace(mean=cheapest_mean)
 
 
-def _recent_prices(db: Database, routes: Collection[Route]) -> dict[Route, list[DatedPrice]]:
+def _recent_prices(db: Database, routes: Collection[Route]) -> dict[Route, list[SeenPrice]]:
     """The lowest price per trip and day, so a trip watched closely does not outweigh the rest.
 
     The cheapest dates of a horizon sweep are left out, since they would lower every median.
@@ -214,7 +220,7 @@ def _recent_prices(db: Database, routes: Collection[Route]) -> dict[Route, list[
     rows = db.query(
         f"WITH wanted(origin, destination, kind) AS (VALUES {value_rows(routes)}) "
         "SELECT wanted.origin, wanted.destination, wanted.kind, observation.depart_date, "
-        "MIN(observation.price) "
+        f"MIN(observation.price), MIN(observation.price + {CARRY_ON_FEE_SQL}) "
         "FROM wanted JOIN observation ON observation.origin = wanted.origin "
         "AND observation.destination = wanted.destination AND observation.seen_at >= ? "
         f"WHERE {KIND_SQL} = wanted.kind AND observation.source != ? "
@@ -222,20 +228,19 @@ def _recent_prices(db: Database, routes: Collection[Route]) -> dict[Route, list[
         "observation.return_date, observation.seen_at / ?",
         (*chain.from_iterable(routes), since, HORIZON_SOURCE, SECONDS_PER_DAY),
     )
-    prices: dict[Route, list[DatedPrice]] = {}
-    for origin, destination, kind, depart_date, price in rows:
-        prices.setdefault((origin, destination, kind), []).append((depart_date, price))
+    prices: dict[Route, list[SeenPrice]] = {}
+    for origin, destination, kind, *seen in rows:
+        prices.setdefault((origin, destination, kind), []).append(SeenPrice(*seen))
     return prices
 
 
 def _route_stat(
-    route: Route, prices: list[DatedPrice], seasons: Seasons, updated_at: int
+    route: Route, prices: list[SeenPrice], seasons: Seasons, updated_at: int
 ) -> RouteStat:
-    """The median of the prices as seen, and their spread once the season is taken out."""
+    """The medians without and with a bag, and the spread once the season is taken out."""
     origin, destination, kind = route
-    log_prices = [math.log(price) for _, price in prices]
     without_season = [
-        math.log(price) - seasons.offset(route, depart_date) for depart_date, price in prices
+        math.log(seen.with_bag) - seasons.offset(route, seen.depart_date) for seen in prices
     ]
     center = median(without_season)
     return RouteStat(
@@ -243,19 +248,20 @@ def _route_stat(
         destination=destination,
         kind=kind,
         n=len(prices),
-        median_log=median(log_prices),
+        median_log=median(math.log(seen.price) for seen in prices),
+        bag_median_log=median(math.log(seen.with_bag) for seen in prices),
         mad_log=median(abs(log_price - center) for log_price in without_season),
-        min_price=min(price for _, price in prices),
+        min_price=min(seen.price for seen in prices),
         updated_at=updated_at,
     )
 
 
 def _shrunk_toward(prior: Expectation, stat: RouteStat | None) -> Expectation:
     """The route's own median and spread, weighted by how many observations stand behind them."""
-    if stat is None:
+    if stat is None or stat.bag_median_log is None:
         return prior
     weight = stat.n / (stat.n + SHRINKAGE_OBSERVATIONS)
-    mean = weight * stat.median_log + (1 - weight) * prior.mean
+    mean = weight * stat.bag_median_log + (1 - weight) * prior.mean
     route_sigma = MAD_TO_SIGMA * stat.mad_log
     sigma = weight * route_sigma + (1 - weight) * prior.sigma
     return Expectation(mean, max(sigma, MIN_SIGMA), max(stat.n, prior.history))
@@ -263,14 +269,15 @@ def _shrunk_toward(prior: Expectation, stat: RouteStat | None) -> Expectation:
 
 def _route_points(db: Database, index: AirportIndex, kind: str) -> list[tuple[float, float]]:
     rows = db.query(
-        "SELECT origin, destination, median_log FROM route_stat WHERE kind = ? AND n >= ?",
+        "SELECT origin, destination, bag_median_log FROM route_stat "
+        "WHERE kind = ? AND n >= ? AND bag_median_log IS NOT NULL",
         (kind, MIN_OBSERVATIONS_PER_ROUTE),
     )
     points = []
     for row in rows:
         km = index.distance_km(row["origin"], row["destination"])
         if km:
-            points.append((log_km(km), row["median_log"]))
+            points.append((log_km(km), row["bag_median_log"]))
     return points
 
 

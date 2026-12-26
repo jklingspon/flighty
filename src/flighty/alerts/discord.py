@@ -4,6 +4,7 @@ from typing import TypedDict
 
 import httpx
 
+from flighty.bags import PricedTrip, carry_on_fee, price_with_bag
 from flighty.db.rows import Deal
 from flighty.geo import AirportIndex
 from flighty.links import search_link
@@ -67,13 +68,20 @@ def _prefix(deal: Deal) -> str:
 
 
 def _description(deal: Deal) -> str:
-    saving = 1 - deal.price / deal.expected
+    saving = 1 - price_with_bag(deal) / deal.expected
     lines = [
         f"{_dates_line(deal)}, {deal.cabin.replace('_', ' ')}",
+        bag_line(deal),
         f"Typical ${deal.expected:.0f}, {saving:.0%} below (z {deal.z:.1f})",
         _itinerary_line(deal),
     ]
     return "\n".join(line for line in lines if line)
+
+
+def bag_line(fare: PricedTrip) -> str:
+    """The total with a carry-on bag, blank when the fare includes one."""
+    fee = carry_on_fee(fare.carrier, fare.return_date)
+    return f"About ${price_with_bag(fare):.0f} with a carry-on bag" if fee else ""
 
 
 def _dates_line(deal: Deal) -> str:

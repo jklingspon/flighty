@@ -6,11 +6,11 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, model_validator
 
 from flighty.chain.solver import MAX_STOPS
+from flighty.db import ColumnValue
 from flighty.trip import Trip
 
 DEFAULT_MAX_NIGHTS = 365
 DEFAULT_MAX_STOPS = 2
-ColumnValue = str | float | int
 
 
 def _blank_as_none(value: Any) -> Any:

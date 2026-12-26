@@ -11,8 +11,9 @@ const COLUMN = {
   flyBack: 3,
   length: 4,
   airline: 5,
-  off: 6,
-  total: 7,
+  checked: 6,
+  off: 7,
+  total: 8,
 };
 
 function serve(groups: GroupBest[]): void {
@@ -99,6 +100,19 @@ describe('BestNowPanel', () => {
     ];
     const rows = await renderRows([{ group: 'Japan', trips }]);
     expect(rows.map((row) => cells(row)[COLUMN.off])).toEqual(['-20%', '', '', '']);
+  });
+
+  it('counts the bags when it sets a trip against its typical price', async () => {
+    const trips = [completeTrip({ total: 66, typical: 228, bag_fees: 120 })];
+    const [row] = await renderRows([{ group: 'Pacific Northwest', trips }]);
+    expect(cells(row)[COLUMN.off]).toBe('-18%');
+  });
+
+  it('shows how long ago the older of its prices was checked', async () => {
+    const T_CHECKED = Date.now() / 1000 - 3 * 3600;
+    const trips = [completeTrip({ seen_at: T_CHECKED })];
+    const [row] = await renderRows([{ group: 'Japan', trips }]);
+    expect(cells(row)[COLUMN.checked]).toBe('3h');
   });
 
   it('names the group on its first row only', async () => {

@@ -108,6 +108,7 @@ export type WatchedTrip = FlightDetails &
     return_date: string;
     price: number;
     cabin: string;
+    found_at: number;
   };
 
 type HuntCell = {
@@ -167,6 +168,7 @@ export type CompleteTrip = {
   nights: number | null;
   airlines: string;
   bag_fees: number;
+  seen_at: number;
   link: string;
 };
 
@@ -377,10 +379,11 @@ type ChainLeg = FlightDetails & {
   date: string;
   price: number;
   airline: string;
+  bag_fee: number;
   link: string;
 };
 
-type Itinerary = { total: number; order: string[]; legs: ChainLeg[] };
+type Itinerary = { total: number; bag_fees: number; order: string[]; legs: ChainLeg[] };
 
 export type ChainSolution = {
   coverage: { known: number; needed: number };

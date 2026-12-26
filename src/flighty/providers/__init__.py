@@ -1,9 +1,9 @@
 """Fare data sources behind one interface."""
 
 from dataclasses import dataclass, field
-from operator import attrgetter
 from typing import Any
 
+from flighty.bags import price_with_bag
 from flighty.trip import ECONOMY, ONE_WAY, ROUND_TRIP, Trip, kind_of
 
 LIVE_SOURCE = "google"
@@ -170,12 +170,13 @@ def area_label(name: str) -> str:
 
 
 def cheapest(quotes: list[Quote]) -> Quote | None:
-    return min(quotes, key=attrgetter("price"), default=None)
+    """The quote that costs least with a carry-on bag."""
+    return min(quotes, key=price_with_bag, default=None)
 
 
 def cheapest_only(quotes: list[Quote]) -> list[Quote]:
     """A multi-airport search lists the best options overall, so only its minimum is reliable."""
-    return [min(quotes, key=attrgetter("price"))] if quotes else []
+    return [min(quotes, key=price_with_bag)] if quotes else []
 
 
 def describe_layovers(via: str) -> str:

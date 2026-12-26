@@ -6,7 +6,7 @@ from flighty.providers import Findings, PriceInsight, ProviderError, Quote, Sear
 from flighty.scan import jobs
 from flighty.scan.ingest import ingest_quotes
 from flighty.scan.probe import Prober
-from flighty.scan.verification import RETRY_AFTER_FAILURE_S, best_price, verify_next_deal
+from flighty.scan.verification import RETRY_AFTER_FAILURE_S, best_quote, verify_next_deal
 
 DEAL_DAY = "2030-03-01"
 CACHED = "skiplagged"
@@ -172,10 +172,19 @@ def test_no_deal_is_verified_once_the_verification_share_of_the_budget_is_used(a
     assert the_deal(app).state == "candidate"
 
 
-def test_the_best_price_is_the_cheapest_quote_of_the_route_alone():
+def test_a_price_that_a_live_search_disproves_leaves_the_history(app):
+    open_candidate(app)
+    n_before = app.db.scalar("SELECT COUNT(*) FROM observation WHERE source = ?", (CACHED,))
+    app.google = priced_at(640.0)
+    verify(app)
+    assert n_before == 1
+    assert app.db.scalar("SELECT COUNT(*) FROM observation WHERE source = ?", (CACHED,)) == 0
+
+
+def test_the_best_quote_is_the_cheapest_of_the_route_alone():
     findings = Findings(
         [quote(345.0), quote(320.0), quote(90.0, destination="KIX")],
         [],
     )
-    assert best_price(findings, "SAN", "NRT") == 320.0
-    assert best_price(findings, "SAN", "CDG") is None
+    assert best_quote(findings, "SAN", "NRT").price == 320.0
+    assert best_quote(findings, "SAN", "CDG") is None

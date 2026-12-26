@@ -36,7 +36,7 @@ def remember_routes_on_the_true_line(app, routes: int) -> None:
         km = app.index.distance_km(origin, destination)
         median_log = TRUE_INTERCEPT + TRUE_SLOPE * log_km(km)
         app.db.execute(
-            "INSERT INTO route_stat VALUES (?, ?, 'ow', 20, ?, 0.1, 100, 0)",
+            "INSERT INTO route_stat VALUES (?1, ?2, 'ow', 20, ?3, ?3, 0.1, 100, 0)",
             (origin, destination, median_log),
         )
 

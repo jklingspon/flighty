@@ -58,7 +58,7 @@ CONTRACT = [
     (
         schemas.WatchedTrip,
         "WatchedTrip",
-        {"rule_id", "max_price", "carrier", "found_at", "alerted_price", *PLACE_DETAILS},
+        {"rule_id", "max_price", "carrier", "alerted_price", *PLACE_DETAILS},
     ),
     (schemas.HuntCell, "HuntCell", {"rule_id", "searched_at", "city", *TICKET, *PLACE_DETAILS}),
     (SplitPlan, "SplitPlan", {"depart_date", "return_date"}),

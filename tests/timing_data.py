@@ -33,6 +33,6 @@ def seed_observations(app, count: int = OBSERVATIONS) -> None:
         rows,
     )
     app.db.execute(
-        "INSERT INTO route_stat VALUES ('SAN', 'NRT', 'ow', ?, ?, 0.1, 400, ?)",
+        "INSERT INTO route_stat VALUES ('SAN', 'NRT', 'ow', ?1, ?2, ?2, 0.1, 400, ?3)",
         (count, math.log(ROUTE_LEVEL), now()),
     )

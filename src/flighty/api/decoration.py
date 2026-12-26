@@ -5,9 +5,9 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from flighty.analysis.bags import carry_on_fee
 from flighty.api import schemas
 from flighty.app import App
+from flighty.bags import carry_on_fee
 from flighty.links import booking_link
 from flighty.providers.google import airline_name
 from flighty.trip import Trip

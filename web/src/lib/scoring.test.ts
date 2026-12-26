@@ -10,6 +10,10 @@ describe('discount', () => {
     expect(discount({ price: 130, expected: 100 })).toBeCloseTo(0.3);
   });
 
+  it('counts the carry-on fee as part of the price', () => {
+    expect(discount({ price: 66, expected: 228, bag_fee: 120 })).toBeCloseTo(-0.184);
+  });
+
   it('is zero at the typical price', () => {
     expect(discount({ price: 100, expected: 100 })).toBe(0);
   });

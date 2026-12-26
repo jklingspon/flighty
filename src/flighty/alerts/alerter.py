@@ -13,6 +13,7 @@ from flighty.alerts.discord import MAX_EMBEDS_PER_MESSAGE, DiscordWebhook, Embed
 from flighty.alerts.push import deliver, push
 from flighty.alerts.rules import Match
 from flighty.analysis.deals import SELECT_DEAL, load_deal
+from flighty.bags import price_with_bag
 from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.config import Settings
 from flighty.db import Database
@@ -185,7 +186,8 @@ class Alerter:
 
     def _is_urgent(self, deal: Deal) -> bool:
         percent_below = self._settings.get("alert.phone_percent_below")
-        return deal.tier == "mistake" or deal.price <= deal.expected * (1 - percent_below / 100)
+        ceiling = deal.expected * (1 - percent_below / 100)
+        return deal.tier == "mistake" or price_with_bag(deal) <= ceiling
 
     def _collapse_card(self, collapse: "Collapse") -> Embed:
         quote = collapse.quote

@@ -2,11 +2,11 @@
 
 import math
 
-from flighty.analysis.bags import carry_on_fee
 from flighty.analysis.group_best import group_bests
 from flighty.api import schemas
 from flighty.api.decoration import city_of
 from flighty.app import App
+from flighty.bags import carry_on_fee
 from flighty.clock import nights_between
 from flighty.db.rows import Fare, WayBack
 from flighty.links import booking_link
@@ -28,7 +28,7 @@ def best_now_board(app: App) -> list[schemas.GroupBest]:
 
 
 def _total_or_last(trip: schemas.CompleteTrip) -> float:
-    return trip.total if trip.back else math.inf
+    return trip.total + trip.bag_fees if trip.back else math.inf
 
 
 def _round_trip_ticket(app: App, fare: Fare | None) -> schemas.CompleteTrip | None:
@@ -45,6 +45,7 @@ def _round_trip_ticket(app: App, fare: Fare | None) -> schemas.CompleteTrip | No
         nights=fare.trip.nights,
         airlines=airline_name(fare.carrier),
         bag_fees=carry_on_fee(fare.carrier, fare.return_date),
+        seen_at=fare.last_seen,
         link=booking_link(fare.link, fare.trip, app.currency),
         city=city_of(app, fare.destination),
     )
@@ -64,6 +65,7 @@ def _two_one_ways(app: App, fare: Fare | None) -> schemas.CompleteTrip | None:
         nights=None,
         airlines=airline_name(fare.carrier),
         bag_fees=carry_on_fee(fare.carrier, ""),
+        seen_at=fare.last_seen,
         link=out.link,
         city=city_of(app, fare.destination),
     )
@@ -82,6 +84,7 @@ def _joined_with_way_home(
         "nights": nights_between(trip.out.date, home.back_date),
         "airlines": ", ".join(airlines),
         "bag_fees": trip.bag_fees + carry_on_fee(home.carrier, ""),
+        "seen_at": min(trip.seen_at, home.searched_at),
     }
     return trip.model_copy(update=joined)
 

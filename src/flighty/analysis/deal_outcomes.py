@@ -10,8 +10,8 @@ from flighty.db import Database
 
 WINDOW_DAYS = 30
 OPENED_SINCE = (
-    "SELECT tier, source, created_at, verified_at, expired_at FROM deal "
-    "WHERE created_at >= ? ORDER BY tier, source"
+    "SELECT opened_tier AS tier, opened_source AS source, created_at, verified_at, expired_at "
+    "FROM deal WHERE created_at >= ? ORDER BY opened_tier, opened_source"
 )
 
 
@@ -52,7 +52,7 @@ class DealOutcomes:
 
 
 def deal_outcomes(db: Database, days: int = WINDOW_DAYS) -> list[DealOutcomes]:
-    """One row per tier and source of the deals opened in the last days."""
+    """One row per tier and source with which the deals of the last days were opened."""
     opened = db.select(OpenedDeal, OPENED_SINCE, (now() - days * SECONDS_PER_DAY,))
     by_tier_and_source = groupby(opened, key=attrgetter("tier", "source"))
     return [_outcomes(tier, source, list(deals)) for (tier, source), deals in by_tier_and_source]

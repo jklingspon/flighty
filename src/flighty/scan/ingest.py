@@ -7,9 +7,10 @@ from flighty.analysis import audit
 from flighty.analysis.baseline import Score, refresh_route_stats, route_stats
 from flighty.analysis.deals import DealChange
 from flighty.app import App
+from flighty.bags import price_with_bag
 from flighty.clock import SECONDS_PER_HOUR, now
 from flighty.db import insert_into, named, upsert_into
-from flighty.db.rows import Fare, RouteStat
+from flighty.db.rows import Deal, Fare, RouteStat
 from flighty.providers import LIVE_SOURCE, HiddenCityQuote, Quote
 
 NEW_LOW_RATIO = 0.97
@@ -50,6 +51,10 @@ STORE_SKIPLAG = upsert_into(
     key=SKIPLAG_KEY,
     kept=("carrier", "via", "first_seen"),
 )
+FORGET_DISPROVED = (
+    "DELETE FROM observation WHERE origin = ? AND destination = ? AND depart_date = ? "
+    "AND return_date = ? AND source != ? AND price <= ?"
+)
 Route = tuple[str, str, str]
 
 
@@ -81,6 +86,15 @@ def ingest_quotes(app: App, quotes: list[Quote]) -> IngestReport:
     return IngestReport(len(cheapest), new_lows, deal_changes)
 
 
+def forget_disproved(app: App, deal: Deal) -> None:
+    """Drops the cached prices of a trip that a live search did not find."""
+    trip = (deal.origin, deal.destination, deal.depart_date, deal.return_date)
+    with app.db.transaction():
+        app.db.execute(FORGET_DISPROVED, (*trip, LIVE_SOURCE, deal.price))
+        route = (deal.origin, deal.destination, deal.kind)
+        refresh_route_stats(app.db, [route], app.scorer.seasons)
+
+
 def ingest_hidden(app: App, hidden: list[HiddenCityQuote]) -> int:
     min_saving = app.settings.get("skiplag.min_saving_ratio")
     kept = [quote for quote in hidden if _is_worthwhile(app, quote, min_saving)]
@@ -107,7 +121,7 @@ def _cheapest_per_key(quotes: Iterable[Quote]) -> list[Quote]:
     cheapest: dict[tuple, Quote] = {}
     for quote in quotes:
         current = cheapest.get(quote.key)
-        if current is None or quote.price < current.price:
+        if current is None or price_with_bag(quote) < price_with_bag(current):
             cheapest[quote.key] = quote
     return list(cheapest.values())
 

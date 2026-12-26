@@ -3,6 +3,7 @@
   import Panel from '../../components/Panel.svelte';
   import { get } from '../../lib/api';
   import {
+    age,
     cabinLabel,
     dateRange,
     departureSummary,
@@ -40,6 +41,7 @@
       trip.airline,
       flightSummary(trip),
       trip.rule,
+      `found ${age(trip.found_at)} ago`,
     ];
     return details.join(', ');
   }

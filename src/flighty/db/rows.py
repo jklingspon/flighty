@@ -68,6 +68,12 @@ class Deal(TableRow):
     alerted_price: float | None
     discord_message_id: str | None
     pushed_price: float | None
+    duration_min: int | None
+    t_depart: str
+    flight_numbers: str
+    link: str
+    opened_tier: str
+    opened_source: str
 
     @property
     def trip(self) -> Trip:
@@ -427,6 +433,7 @@ class RouteStat(TableRow):
     kind: str
     n: int
     median_log: float
+    bag_median_log: float | None
     mad_log: float
     min_price: float
     updated_at: int

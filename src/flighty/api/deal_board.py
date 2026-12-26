@@ -1,11 +1,12 @@
 """Deals as the web interface lists them, each with its flight and a cheaper nearby airport."""
 
 from dataclasses import dataclass
-from operator import attrgetter
 
+from flighty.analysis.deals import SELECT_DEAL
 from flighty.api import schemas
 from flighty.api.decoration import destination_place, shown, ticket
 from flighty.app import App
+from flighty.bags import price_with_bag
 from flighty.clock import today
 from flighty.db import value_rows
 from flighty.db.rows import Deal
@@ -14,23 +15,16 @@ from flighty.links import booking_link
 from flighty.travel_windows import is_travel_time, parse_windows
 from flighty.trip import ONE_WAY, ROUND_TRIP, Trip
 
-DEALS_WITH_FLIGHT = (
-    f"SELECT {Deal.columns('deal')}, fare.duration_min, "
-    "COALESCE(fare.t_depart, '') AS t_depart, "
-    "COALESCE(fare.flight_numbers, '') AS flight_numbers, COALESCE(fare.link, '') AS link "
-    "FROM deal LEFT JOIN fare ON fare.origin = deal.origin "
-    "AND fare.destination = deal.destination AND fare.depart_date = deal.depart_date "
-    "AND fare.return_date = deal.return_date "
-    "WHERE CASE ? WHEN 'active' THEN deal.state != 'expired' "
-    "WHEN 'expired' THEN deal.state = 'expired' ELSE 1 END "
-    "ORDER BY deal.state = 'expired', deal.expired_at DESC, deal.tier = 'mistake' DESC, deal.z, "
-    "deal.id LIMIT ?"
+LISTED_DEALS = (
+    f"{SELECT_DEAL} WHERE CASE ? WHEN 'active' THEN state != 'expired' "
+    "WHEN 'expired' THEN state = 'expired' ELSE 1 END "
+    "ORDER BY state = 'expired', expired_at DESC, tier = 'mistake' DESC, z, id LIMIT ?"
 )
 CHEAPEST_FROM_HOME = (
     "WITH home(origin) AS (VALUES {home}), place(destination) AS (VALUES {places}), "
     f"kind(kind, is_one_way) AS (VALUES ('{ONE_WAY}', 1), ('{ROUND_TRIP}', 0)) "
     "SELECT fare.origin, fare.destination, fare.depart_date, fare.return_date, fare.price, "
-    "fare.link, kind.kind FROM home CROSS JOIN place CROSS JOIN kind "
+    "fare.carrier, fare.link, kind.kind FROM home CROSS JOIN place CROSS JOIN kind "
     "JOIN fare ON fare.origin = home.origin AND fare.destination = place.destination "
     "AND (fare.depart_date, fare.return_date) = ("
     "SELECT depart_date, return_date FROM fare AS cheap INDEXED BY fare_live_price "
@@ -38,16 +32,6 @@ CHEAPEST_FROM_HOME = (
     "AND cheap.state = 'live' AND cheap.depart_date >= ? "
     "AND (cheap.return_date = '') = kind.is_one_way ORDER BY cheap.price LIMIT 1)"
 )
-
-
-@dataclass(frozen=True)
-class DealWithFlight(Deal):
-    """A deal beside the flight of its stored fare, which is blank once the fare is gone."""
-
-    duration_min: int | None
-    t_depart: str
-    flight_numbers: str
-    link: str
 
 
 @dataclass(frozen=True)
@@ -59,6 +43,7 @@ class HomeFare:
     depart_date: str
     return_date: str
     price: float
+    carrier: str | None
     link: str
     kind: str
 
@@ -67,7 +52,7 @@ NearbyFares = dict[tuple[str, str], list[HomeFare]]
 
 
 def deal_board(app: App, state: str, limit: int) -> list[schemas.Deal]:
-    deals = app.db.select(DealWithFlight, DEALS_WITH_FLIGHT, (state, limit))
+    deals = app.db.select(Deal, LISTED_DEALS, (state, limit))
     nearby = _cheapest_from_home(app, deals)
     windows = parse_windows(app.settings.get("travel.windows"))
     return [
@@ -76,9 +61,7 @@ def deal_board(app: App, state: str, limit: int) -> list[schemas.Deal]:
     ]
 
 
-def _listed(
-    app: App, deal: DealWithFlight, nearby: NearbyFares, *, is_travel_time: bool
-) -> schemas.Deal:
+def _listed(app: App, deal: Deal, nearby: NearbyFares, *, is_travel_time: bool) -> schemas.Deal:
     return shown(
         schemas.Deal,
         deal,
@@ -89,7 +72,7 @@ def _listed(
     )
 
 
-def _cheapest_from_home(app: App, deals: list[DealWithFlight]) -> NearbyFares:
+def _cheapest_from_home(app: App, deals: list[Deal]) -> NearbyFares:
     """Each home airport's cheapest live fare to the deals' destinations, by place and kind."""
     origins = [(origin,) for origin in enabled_airports(app.db, app.index, "origin")]
     destinations = [(destination,) for destination in sorted({deal.destination for deal in deals})]
@@ -107,13 +90,12 @@ def _cheapest_from_home(app: App, deals: list[DealWithFlight]) -> NearbyFares:
     return nearby
 
 
-def _cheaper_nearby(
-    app: App, deal: DealWithFlight, nearby: NearbyFares
-) -> schemas.CheaperNearby | None:
+def _cheaper_nearby(app: App, deal: Deal, nearby: NearbyFares) -> schemas.CheaperNearby | None:
     """The cheapest live fare to the same place from another home airport, when it costs less."""
     same_trip = nearby.get((deal.destination, deal.trip.kind), [])
-    cheaper = [fare for fare in same_trip if fare.origin != deal.origin and fare.price < deal.price]
-    best = min(cheaper, key=attrgetter("price"), default=None)
+    elsewhere = [fare for fare in same_trip if fare.origin != deal.origin]
+    cheaper = [fare for fare in elsewhere if price_with_bag(fare) < price_with_bag(deal)]
+    best = min(cheaper, key=price_with_bag, default=None)
     if best is None:
         return None
     trip = Trip(best.origin, best.destination, best.depart_date, best.return_date)

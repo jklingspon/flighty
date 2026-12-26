@@ -98,8 +98,8 @@ def test_best_now_links_each_one_way_to_its_own_flight(app, client):
     )
     app.db.execute(
         "INSERT INTO way_back(away, back_date, price, home, t_depart, flight_numbers, link, "
-        "searched_at) VALUES ('NRT', '2099-03-08', 300.0, 'LAX', '17:05', 'ZG24', ?, 0)",
-        (WAY_HOME,),
+        "searched_at) VALUES ('NRT', '2099-03-08', 300.0, 'LAX', '17:05', 'ZG24', ?, ?)",
+        (WAY_HOME, now()),
     )
     ingest_quotes(app, [fare("SAN", 500.0, link=EXACT)])
     (board,) = [board for board in client.get("/api/best-now").json() if board["group"] == "Tokyo"]
@@ -149,13 +149,13 @@ def test_a_round_trip_is_not_offered_as_the_cheaper_way_to_fly_one_way(app, clie
     assert deals["SAN"]["cheaper_nearby"] is None
 
 
-def test_an_expired_deal_whose_fare_is_gone_still_lists(app, client):
+def test_an_expired_deal_whose_fare_is_gone_still_shows_its_flight(app, client):
     seed_usual_prices(app)
     ingest_quotes(app, [fare("SAN", 330.0)])
     app.deals.expire(app.db.scalar("SELECT id FROM deal WHERE origin = 'SAN'"), "price rose", 640.0)
     app.db.execute("DELETE FROM fare WHERE depart_date = '2099-03-01'")
     (deal,) = client.get("/api/deals?state=expired").json()
-    assert (deal["duration_min"], deal["t_depart"], deal["flight_numbers"]) == (None, "", "")
+    assert (deal["duration_min"], deal["t_depart"], deal["flight_numbers"]) == (800, "08:15", "NK1")
     assert deal["link"] == search_link(Trip("SAN", "NRT", "2099-03-01"), "USD")
     assert client.get("/api/deals?state=active").json() == []
 

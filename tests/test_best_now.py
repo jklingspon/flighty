@@ -1,6 +1,7 @@
 import pytest
 
 from api_client import api_client
+from flighty.clock import now
 from flighty.links import search_link
 from flighty.trip import Trip
 from stored import store_fare, store_row
@@ -29,7 +30,7 @@ def fly_home(app, back_date: str, price: float | None, carrier: str = "NK") -> N
         t_depart="17:05",
         flight_numbers="NK24",
         link=WAY_HOME_LINK,
-        searched_at=0,
+        searched_at=now(),
     )
 
 

@@ -120,6 +120,7 @@ export function completeTrip(overrides: Partial<CompleteTrip> = {}): CompleteTri
     nights: 7,
     airlines: 'Alaska',
     bag_fees: 0,
+    seen_at: 0,
     link: 'https://example.test/both',
     ...overrides,
   };
@@ -212,6 +213,7 @@ export function watchedTrip(overrides: Partial<WatchedTrip> = {}): WatchedTrip {
     return_date: '2026-03-14',
     price: 640,
     cabin: 'economy',
+    found_at: 0,
     ...overrides,
   };
 }
@@ -420,6 +422,7 @@ export function chainLeg(overrides: Partial<ChainLeg> = {}): ChainLeg {
     date: '2026-06-01',
     price: 79,
     airline: 'Alaska',
+    bag_fee: 0,
     link: 'https://example.test/leg',
     ...overrides,
   };

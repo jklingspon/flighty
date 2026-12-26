@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS route_stat (
     kind TEXT NOT NULL,
     n INTEGER NOT NULL,
     median_log REAL NOT NULL,
+    bag_median_log REAL,
     mad_log REAL NOT NULL,
     min_price REAL NOT NULL,
     updated_at INTEGER NOT NULL,
@@ -126,7 +127,13 @@ CREATE TABLE IF NOT EXISTS deal (
     alerted_at INTEGER,
     alerted_price REAL,
     discord_message_id TEXT,
-    pushed_price REAL
+    pushed_price REAL,
+    duration_min INTEGER,
+    t_depart TEXT NOT NULL DEFAULT '',
+    flight_numbers TEXT NOT NULL DEFAULT '',
+    link TEXT NOT NULL DEFAULT '',
+    opened_tier TEXT NOT NULL DEFAULT '',
+    opened_source TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS deal_active ON deal (origin, destination, kind)
     WHERE state != 'expired';

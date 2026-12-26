@@ -10,6 +10,7 @@ from operator import attrgetter
 
 from flighty.analysis.recall import EARLIER_S, FOUND_FIRST, LATER_S, Judgement, judgements
 from flighty.app import App
+from flighty.bags import CARRY_ON_FEE_SQL
 from flighty.clock import now
 from flighty.db import Database, named, placeholders, upsert_into
 from flighty.db.rows import RecallCause, StoredTip
@@ -36,7 +37,8 @@ SWEEPS_UNTIL = (
     "WHERE at <= ? AND ok = 1 AND purpose IN ('scan', 'sentinel') ORDER BY at DESC"
 )
 CHEAPEST_SEEN = (
-    f"SELECT origin, destination, {KIND_SQL} AS kind, MIN(price) AS price FROM observation "
+    f"SELECT origin, destination, {KIND_SQL} AS kind, MIN(price + {CARRY_ON_FEE_SQL}) AS price "
+    "FROM observation "
     "WHERE origin IN ({origins}) AND destination IN ({destinations}) "
     "AND seen_at BETWEEN ? AND ? GROUP BY origin, destination, kind"
 )

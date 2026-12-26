@@ -134,12 +134,11 @@ The screenshot under DESCRIPTION shows the Feed. It holds six panes.
 
 **deals** lists fares that scored as deals. A row reads as follows.
 
-    deal  LAX > YVR  Vancouver  one way  $53  typical $128  -59%  z -3.1  Sat 03/06/27  Flair Airlines +$45 carry-on  econ  nonstop, 3h 05m  live  27m  book
+    deal  LAX > FNC  Funchal  round trip, 7n  $792  typical $1,518  -48%  z -4.3  Sat 04/03/27 to Sat 04/10/27  TAP Portugal  econ  TP248 TP3831, leaves 4:30pm, 1 stop, 14h 50m, via LIS 1h 50m  live  3m  book
 
-The one-way fare from Los Angeles to Vancouver costs $53. The usual price is $128, so the fare is
-59% below it and 3.1 deviations below typical (see SCORING). Flair charges about $45 for a carry-on
-bag. `live` means a search confirmed the fare 27 minutes ago, and `book` opens the same search on
-Google Flights. The `cheaper` column names another of your airports that has a lower live fare to
+The round trip from Los Angeles to Funchal costs $792. The usual price is $1,518, so the fare is
+48% below it and 4.3 deviations below typical (see SCORING). `live` means a search confirmed the
+fare 3 minutes ago, and `book` opens those flights on Google Flights. The `cheaper` column names another of your airports that has a lower live fare to
 the same place. The `missed` filter lists expired deals with the reason each one ended.
 
 **best now by group** lists complete trips per destination group, whether or not they are deals.
@@ -149,7 +148,9 @@ the same place. The `missed` filter lists expired deals with the reason each one
 
 The first row is the most underpriced round-trip ticket of the group. The second row joins the
 most underpriced one-way out with the cheapest one-way home found 4 or 7 nights later. The total
-covers both directions, and each ticket has its own booking link.
+covers both directions, and each ticket has its own booking link. `checked` is the age of the older
+of the two prices. When the best fare of a group came from a cached source, flighty searches it live
+and drops it if the trip is not on offer.
 
 **price collapses** lists sentinel hits (see SENTINEL SWEEP). **watched trips** lists the cheapest
 dates of each watch rule (see WATCH RULES). **published deals** lists posts from fare blogs (see
@@ -266,6 +267,11 @@ has returned one, and from an estimate by flight distance otherwise. It moves to
 the route's own observed prices as they accumulate. A trip counts once a day at its lowest price,
 and the cheapest dates from Kiwi are left out because they would lower every median.
 
+Prices are compared with a carry-on bag included. When an airline sells it apart, flighty adds an
+estimated fee for each direction to the fare and to every observed price of that airline. Frontier
+at $66 for a round trip with $120 of fees counts as $186. Against a typical price of $228 that is
+18% below, and it is no deal. The price on screen stays the fare itself, with the fee beside it.
+
 A fare is scored against the lowest typical price for the same destination among your origin
 airports that have prices of their own. A fare from a small airport is therefore judged against the
 cheapest airport nearby.
@@ -287,7 +293,8 @@ deviation. A few outliers barely move it.
 | mistake | z at or below -3.5 (`deal.mistake_z`) and a price at most 35% of typical (`deal.mistake_ratio`) |
 
 A live deal is re-checked on a schedule that starts at 30 minutes (15 for a mistake fare) and
-doubles up to 12 hours while the fare holds. The check uses the typical price of the day the deal
+doubles up to 12 hours while the fare holds. It is checked at once when another search finds a
+higher price for its dates. The check uses the typical price of the day the deal
 was opened, because the deal's own sightings lower the current one. A deal expires when two checks
 in a row find no such fare or the price has returned to normal. The Discord message is then edited
 to say so. A cheaper price from a cached source changes a live deal only after a live search has
@@ -654,8 +661,8 @@ variable `FLIGHTY_API` points it at a running flighty.
 - A price is a snapshot. A fare can be gone when an alert arrives, and the price at checkout can
   differ.
 - Typical prices, carry-on fees, collapse floors and the timing model are estimates. The carry-on
-  fees are a hand-kept table in `src/flighty/analysis/bags.py` and are shown beside the price
-  without being added to it.
+  fees are a hand-kept table in `src/flighty/bags.py`. They change with the route and the day of
+  purchase, which the table ignores.
 - Scans price economy for one adult. Business class appears only in the sentinel sweep.
 - Multi-city tickets on one booking are not priced.
 - Deals are scored per route and date pair. The flight log records prices per flight number and

@@ -1,7 +1,7 @@
 <script lang="ts">
   import ExternalLink from '../../components/ExternalLink.svelte';
   import Panel from '../../components/Panel.svelte';
-  import { dayAndDate, flightSummary, routeLabel, usd } from '../../lib/format';
+  import { bagNote, dayAndDate, flightSummary, routeLabel, usd } from '../../lib/format';
   import { shareOf } from '../../lib/math';
   import type { ChainSolution } from '../../lib/types';
 
@@ -26,6 +26,9 @@
         <div class="row">
           <span class={['tag', rank === 0 ? 'accent' : 'dim']}>#{rank + 1}</span>
           <span class="total">{usd(itinerary.total)}</span>
+          {#if itinerary.bag_fees}
+            <span class="notice">{bagNote(itinerary.bag_fees)}</span>
+          {/if}
           <span class="dim">{itinerary.order.join(' > ')}</span>
         </div>
         <table>

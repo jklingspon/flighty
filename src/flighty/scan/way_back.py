@@ -1,5 +1,6 @@
 """One-way fares home, so a one-way out can be priced as a full trip on two tickets."""
 
+from flighty.bags import ONE_WAY_FEE_SQL
 from flighty.clock import SECONDS_PER_DAY, days_later, now, today
 from flighty.db import Database, named, upsert_into
 from flighty.db.rows import WayBack
@@ -13,6 +14,7 @@ WAY_BACK_PRIORITY = 4.5
 STAYS_NIGHTS = (4, 7)
 LONGEST_STAY_NIGHTS = 21
 REPRICE_AFTER_S = SECONDS_PER_DAY
+PRICE_HOLDS_S = 3 * SECONDS_PER_DAY
 STORE_WAY_BACK = upsert_into(WayBack.TABLE, WayBack.column_names(), key=("away", "back_date"))
 
 
@@ -58,8 +60,14 @@ def cheapest_after(db: Database, away: str, depart_date: str) -> WayBack | None:
     return db.select_one(
         WayBack,
         f"SELECT {WayBack.columns()} FROM way_back WHERE away = ? AND price IS NOT NULL "
-        "AND back_date > ? AND back_date <= ? ORDER BY price LIMIT 1",
-        (away, depart_date, days_later(depart_date, LONGEST_STAY_NIGHTS)),
+        "AND back_date > ? AND back_date <= ? AND searched_at >= ? "
+        f"ORDER BY price + {ONE_WAY_FEE_SQL} LIMIT 1",
+        (
+            away,
+            depart_date,
+            days_later(depart_date, LONGEST_STAY_NIGHTS),
+            now() - PRICE_HOLDS_S,
+        ),
     )
 
 

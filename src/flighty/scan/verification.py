@@ -3,9 +3,9 @@
 from flighty.app import App
 from flighty.clock import now
 from flighty.db.rows import Deal
-from flighty.providers import Findings, SearchRequest
+from flighty.providers import Findings, Quote, SearchRequest, cheapest
 from flighty.scan import intake
-from flighty.scan.ingest import ingest_quotes
+from flighty.scan.ingest import forget_disproved, ingest_quotes
 from flighty.scan.probe import VERIFY, Prober, search_probe
 
 RETRY_AFTER_FAILURE_S = 300
@@ -22,13 +22,13 @@ def verify_next_deal(app: App, prober: Prober) -> bool:
     return True
 
 
-def best_price(findings: Findings, origin: str, destination: str) -> float | None:
-    prices = [
-        quote.price
+def best_quote(findings: Findings, origin: str, destination: str) -> Quote | None:
+    on_route = [
+        quote
         for quote in findings.quotes
         if quote.origin == origin and quote.destination == destination
     ]
-    return min(prices, default=None)
+    return cheapest(on_route)
 
 
 def _verify(app: App, prober: Prober, deal: Deal) -> None:
@@ -45,8 +45,8 @@ def _verify(app: App, prober: Prober, deal: Deal) -> None:
         return
     intake.keep_insight(app, findings)
     ingest_quotes(app, findings.quotes)
-    price = best_price(findings, deal.origin, deal.destination)
-    outcome = app.deals.apply_verification(deal.id, price)
+    found = best_quote(findings, deal.origin, deal.destination)
+    outcome = app.deals.apply_verification(deal.id, found)
     _after_verification(app, deal, outcome)
 
 
@@ -60,6 +60,8 @@ def _postpone(app: App, deal_id: int) -> None:
 def _after_verification(app: App, deal: Deal, outcome: str) -> None:
     if outcome == "expired":
         app.alerter.mark_expired(deal.id)
+    if outcome == "expired" and deal.state == "candidate":
+        forget_disproved(app, deal)
     if outcome == "live":
         app.alerter.announce_urgent(deal.id)
     if outcome == "live" and deal.state == "candidate":

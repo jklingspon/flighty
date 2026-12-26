@@ -3,8 +3,9 @@
   import HeaderRow from '../../components/HeaderRow.svelte';
   import Panel from '../../components/Panel.svelte';
   import { get } from '../../lib/api';
-  import { clockLabel, percent, routeLabel, shortDate, usd, weekday } from '../../lib/format';
+  import { age, clockLabel, percent, routeLabel, shortDate, usd, weekday } from '../../lib/format';
   import { createQuery } from '../../lib/refresh.svelte';
+  import { discount } from '../../lib/scoring';
   import type { CompleteTrip, GroupBest, TripLeg } from '../../lib/types';
 
   const COLUMNS = [
@@ -14,11 +15,12 @@
     'fly back',
     'length',
     'airline',
+    'checked',
     'off',
     'total',
     'book',
   ];
-  const NUMERIC_COLUMNS = ['length', 'off', 'total'];
+  const NUMERIC_COLUMNS = ['length', 'checked', 'off', 'total'];
 
   const bestNow = createQuery<GroupBest[]>([], () => get('best-now'), 'dealPulse');
 
@@ -27,8 +29,12 @@
   }
 
   function percentUnderTypical(trip: CompleteTrip): string {
-    if (trip.typical === null || trip.total >= trip.typical) return '';
-    return percent(trip.total / trip.typical - 1);
+    const share = discount({
+      price: trip.total,
+      expected: trip.typical,
+      bag_fee: trip.bag_fees,
+    });
+    return share !== null && share < 0 ? percent(share) : '';
   }
 </script>
 
@@ -80,6 +86,7 @@
                   <span class="notice">+{usd(trip.bag_fees)} bags</span>
                 {/if}
               </td>
+              <td class="num dim">{age(trip.seen_at)}</td>
               <td class="num accent">{percentUnderTypical(trip)}</td>
               <td class="num"><b>{usd(trip.total)}</b></td>
               <td class="book">{@render tickets(trip)}</td>
@@ -87,7 +94,7 @@
           {/each}
         </tbody>
       {:else}
-        <tbody><tr><td colspan="9" class="dim">No scored live fares yet.</td></tr></tbody>
+        <tbody><tr><td colspan="10" class="dim">No scored live fares yet.</td></tr></tbody>
       {/each}
     </table>
   </div>

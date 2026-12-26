@@ -28,6 +28,8 @@ def open_deal(app, source: str, age_min: int, checked_after_min=None, gone_after
         expected=600.0,
         z=-3.0,
         tier="deal",
+        opened_tier="deal",
+        opened_source=source,
         state="live" if gone_after_min is None else "expired",
         source=source,
         created_at=t_opened,
@@ -70,7 +72,7 @@ def test_deals_are_split_by_tier_and_source_and_older_ones_are_left_out(app):
     open_deal(app, "google", age_min=10)
     open_deal(app, "skiplagged", age_min=10)
     open_deal(app, "google", age_min=3 * SECONDS_PER_DAY // MINUTE)
-    app.db.execute("UPDATE deal SET tier = 'mistake' WHERE source = 'skiplagged'")
+    app.db.execute("UPDATE deal SET opened_tier = 'mistake' WHERE source = 'skiplagged'")
     split = [(row.tier, row.source, row.opened) for row in deal_outcomes(app.db, days=2)]
     assert split == [("deal", "google", 1), ("mistake", "skiplagged", 1)]
 
