@@ -169,6 +169,7 @@ describe('Radar', () => {
       'route',
       'city',
       'price',
+      'with bag',
       'typical',
       'off',
       'z',

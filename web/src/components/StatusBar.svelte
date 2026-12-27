@@ -61,7 +61,7 @@
   {/if}
   {#if !live.connected}<span class="bad">disconnected</span>{/if}
   <FailureNote message={loading.failure} />
-  <span class="hint dim">1-7 switch view</span>
+  <span class="hint dim">1-8 switch view</span>
   <span class="dim">{t_refreshed}</span>
 </footer>
 

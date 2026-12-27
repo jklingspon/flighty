@@ -7,12 +7,13 @@ import { textOf } from './test/page';
 
 const VIEW_LANDMARKS = [
   { key: '1', link: '1:feed', landmark: 'price collapses' },
-  { key: '2', link: '2:radar', landmark: 'destinations' },
-  { key: '3', link: '3:route', landmark: /Enter two airport codes/ },
-  { key: '4', link: '4:chains', landmark: 'chain builder' },
-  { key: '5', link: '5:skiplag', landmark: 'risks' },
-  { key: '6', link: '6:setup', landmark: 'trips to watch' },
-  { key: '7', link: '7:system', landmark: 'recent requests' },
+  { key: '2', link: '2:search', landmark: 'search live' },
+  { key: '3', link: '3:radar', landmark: 'destinations' },
+  { key: '4', link: '4:route', landmark: /Enter two airport codes/ },
+  { key: '5', link: '5:chains', landmark: 'chain builder' },
+  { key: '6', link: '6:skiplag', landmark: 'risks' },
+  { key: '7', link: '7:setup', landmark: 'trips to watch' },
+  { key: '8', link: '8:system', landmark: 'recent requests' },
 ];
 
 const EVERY_ROUTE = {
@@ -26,6 +27,7 @@ const EVERY_ROUTE = {
   'GET hidden-city': () => ({ trips: [], one_ways: [] }),
   'GET groups': () => [],
   'GET radar': () => [],
+  'GET fares': () => ({ total: 0, fares: [], progress: { queued: 0 } }),
   'GET route': () => routeData(),
   'GET skiplag': () => [],
   'GET throwaways': () => [],
@@ -95,7 +97,7 @@ describe('App', () => {
     location.hash = '#/skiplag';
     renderApp();
     await screen.findByText('risks');
-    expect(currentLink()).toBe('5:skiplag');
+    expect(currentLink()).toBe('6:skiplag');
   });
 
   it('loads the route named in the address, and again when the address names another', async () => {
@@ -128,7 +130,7 @@ describe('App', () => {
     await pressKey('5', { ctrlKey: true });
     await pressKey('5', { metaKey: true });
     await pressKey('5', { altKey: true });
-    await pressKey('8');
+    await pressKey('9');
     await pressKey('s');
     expect(location.hash).toBe('');
   });

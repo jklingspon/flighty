@@ -1,15 +1,15 @@
 <script lang="ts">
-  import CheckFareButton from '../../components/CheckFareButton.svelte';
-  import ExternalLink from '../../components/ExternalLink.svelte';
-  import FlightCell from '../../components/FlightCell.svelte';
-  import PlaceCell from '../../components/PlaceCell.svelte';
-  import PriceCell from '../../components/PriceCell.svelte';
-  import WhenCell from '../../components/WhenCell.svelte';
-  import type { Attempt } from '../../lib/attempt.svelte';
-  import { age, percentBelow, sourceLabel, usd, zScore } from '../../lib/format';
-  import { openRouteFromRow } from '../../lib/rowClick';
-  import { zTone } from '../../lib/scoring';
-  import type { RadarFare } from '../../lib/types';
+  import CheckFareButton from './CheckFareButton.svelte';
+  import ExternalLink from './ExternalLink.svelte';
+  import FlightCell from './FlightCell.svelte';
+  import PlaceCell from './PlaceCell.svelte';
+  import PriceCell from './PriceCell.svelte';
+  import WhenCell from './WhenCell.svelte';
+  import type { Attempt } from '../lib/attempt.svelte';
+  import { age, percentBelow, sourceLabel, usd, zScore } from '../lib/format';
+  import { openRouteFromRow } from '../lib/rowClick';
+  import { zTone } from '../lib/scoring';
+  import type { RadarFare } from '../lib/types';
 
   let { fare, checking }: { fare: RadarFare; checking: Attempt } = $props();
 </script>

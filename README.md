@@ -131,7 +131,7 @@ Moving flighty to another host means copying the data directory and `.env`.
 
 ## VIEWS
 
-The number keys 1 to 7 switch views. Every table sorts by a click on a column header. A row takes two
+The number keys 1 to 8 switch views. Every table sorts by a click on a column header. A row takes two
 lines, and a header with two names sorts by either.
 
 ### 1 Feed
@@ -169,7 +169,29 @@ PUBLISHED DEALS). **hidden-city** lists hidden-city trips and one-ways (see HIDD
 The status line at the bottom shows live deals, stored fares and routes, queued searches, and the
 Google requests used today against the daily budget.
 
-### 2 Radar
+### 2 Search
+
+![Search view](docs/screenshots/search.png)
+
+Every stored fare that has not expired, by place, departure date, nights, price, stops, length of the
+outbound flight and weekday. A place is an airport code, a city, a country, a continent or the name of one of your
+groups. A blank field sets no limit. The filters are kept in the address, so a search can be
+bookmarked.
+
+The cheapest round trips from Southern California to Japan in the next 3 months, for a week or more,
+take four fields.
+
+    from SoCal    to Japan    within the next 3 months    nights from 7
+
+`best per destination` lists each airport once. The list holds the 500 cheapest fares, and its
+heading counts all that fit. A stop or time limit leaves out fares whose flight details are unknown.
+
+Stored fares cover the dates that scans have reached. `search live` fills the gaps. It takes up to
+40 of the dates that fit and have no live price from the last day, searches each one on Google
+Flights, and adds the fares to the list as they arrive. That takes about 5 minutes. Pressing it again takes other dates. It needs a destination, and it searches the 7 airports
+per side that have the most stored fares.
+
+### 3 Radar
 
 ![Radar view](docs/screenshots/radar.png)
 
@@ -183,7 +205,7 @@ month lie above or below the group's price over the whole year.
 A trip to Japan in January costs 14% less than the average month. A month with fewer than 8 priced
 trips stays blank.
 
-### 3 Route
+### 4 Route
 
 ![Route view](docs/screenshots/route.png)
 
@@ -193,20 +215,20 @@ by departure date, the booking window from the timing model, and the tracked fli
 first, lowest and current price of each flight number. `sweep dates` queues searches over the
 travel horizon for this route.
 
-### 4 Chains
+### 5 Chains
 
 ![Chains view](docs/screenshots/chains.png)
 
 The cheapest order of a trip with several stops (see CHAINS).
 
-### 5 Skiplag
+### 6 Skiplag
 
 ![Skiplag view](docs/screenshots/skiplag.png)
 
 Hidden-city fares, round trips from other gateways that beat your home airports (see OTHER
 GATEWAYS), and round trips that cost less than the one-way on the same day.
 
-### 6 Setup
+### 7 Setup
 
 ![Setup view](docs/screenshots/setup.png)
 
@@ -215,7 +237,7 @@ every setting. A field saves when the cursor leaves it, and a change takes effec
 A group is a comma-separated list of airport codes, cities, countries or continents, for example
 `YVR, SEA, BLI`, `Japan` or `Europe`.
 
-### 7 System
+### 8 System
 
 ![System view](docs/screenshots/system.png)
 
@@ -524,14 +546,17 @@ sampling then picks a slice within the group. It favours slices that recently pr
 lows, main airports and slices not visited for a while.
 
 Searches that something else asked for wait in a priority queue. Every fourth Google request is a
-slice, and the others come from the queue while it holds any. Priority 10 never waits for a slice. A
-search that gets no answer is tried again after 10 minutes and dropped after the third attempt. A
-search still waiting after 3 days is dropped too.
+slice, and the others come from the queue while it holds any. Searches of
+priority 9.5 and above never wait for a slice, so what you ask for in the interface starts within
+seconds. A search that gets no answer is tried again after 10 minutes and dropped after the third
+attempt. A search still waiting after 3 days is dropped too.
 
 | Priority | Search |
 |---|---|
-| 10 | Published deal check, collapse confirmation. These also run before the re-check of a live deal. |
-| 9 | Check requested from a fare row |
+| 10 | Published deal check, collapse confirmation |
+| 9.5 | Live search from the Search view, check requested from a fare row |
+| | Re-check of a live deal |
+| 9 | Live price of a cached fare that a watch rule wants |
 | 8 | Date sweep of a route |
 | 7 | Chain legs, booked trips |
 | 6 | Source accuracy audit |
@@ -582,7 +607,7 @@ All settings are edited in the Setup view or through `PUT /api/settings`.
 |---|---|---|
 | `scan.enabled` | true | Runs the scanner. |
 | `scan.min_interval_s` | 6.0 | Seconds between Google search requests. |
-| `scan.daily_budget` | 12000 | Google requests per local day. Priority 10 searches run even when it is spent. |
+| `scan.daily_budget` | 12000 | Google requests per local day. Searches of priority 9.5 and above run even when it is spent. |
 | `scan.verify_budget_share` | 0.3 | Share of the budget reserved for confirming and re-checking fares. |
 | `scan.arm_max_age_h` | 96 | Hours after which an unvisited slice is forced to run. |
 | `trip.min_nights`, `trip.max_nights` | 1, 60 | Stay lengths that scans sample. |
@@ -630,6 +655,7 @@ of every request and response is served at `/api/openapi.json`.
 | `GET /api/best-now` | Complete trips per destination group. |
 | `GET /api/radar` | Best fare per destination from the given origins. |
 | `GET /api/seasons` | Price of each departure month against the year, per destination group. |
+| `GET /api/fares` | Stored fares that fit the filters of the Search view. |
 | `GET /api/route` | Fares, history, timing and tracked flights of one route. |
 | `GET /api/collapses` | Sentinel hits. |
 | `GET /api/hunts` | Cheapest date pairs and split plans of each watch rule. |
@@ -644,6 +670,7 @@ of every request and response is served at `/api/openapi.json`.
 | `GET`, `POST /api/rules`, `PUT`, `DELETE /api/rules/{id}`, `GET /api/rules/matches` | Watch rules and their matches. |
 | `GET`, `POST /api/bookings`, `DELETE /api/bookings/{id}` | Booked trips and their fares now. |
 | `POST /api/route/sweep` | Queues a date sweep of a route. |
+| `POST /api/fares/search` | Queues live searches of the dates a filter covers. |
 | `POST /api/fare/check` | Queues a live check of one fare. |
 | `POST /api/chains/solve`, `POST /api/chains/scan` | Solves a chain, queues its searches. |
 | `GET /api/events` | Server-sent events for live updates. |

@@ -19,10 +19,10 @@ describe('hrefTo', () => {
 describe('viewForDigit', () => {
   it('numbers the views from one', () => {
     expect(viewForDigit('1')).toBe('feed');
-    expect(viewForDigit('7')).toBe('system');
+    expect(viewForDigit('8')).toBe('system');
   });
 
-  it.each(['0', '8', '12', 'a', ''])('has no view for the key "%s"', (key) => {
+  it.each(['0', '9', '12', 'a', ''])('has no view for the key "%s"', (key) => {
     expect(viewForDigit(key)).toBeUndefined();
   });
 });

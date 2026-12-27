@@ -1,0 +1,146 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { live } from '../lib/live.svelte';
+import { fakeApi, rejection, type Routes } from '../test/fakeApi';
+import { fare, group } from '../test/fixtures';
+import { alerts, enter, headersThatSort, pane, press, routes, textOf } from '../test/page';
+import Search from './Search.svelte';
+
+const T_NOW = Date.UTC(2027, 0, 1);
+const FRONTIER = fare({ origin: 'SAN', price: 33, bag_fee: 120 });
+const ALASKA = fare({ origin: 'LAX', price: 90 });
+const FOUND = { total: 2, fares: [FRONTIER, ALASKA], progress: { queued: 0 } };
+const NOTHING = { total: 0, fares: [], progress: { queued: 0 } };
+const SEARCH: Routes = {
+  'GET groups': () => [group({ name: 'SoCal' })],
+  'GET fares': () => FOUND,
+};
+
+async function renderSearch(query = '', served: Routes = {}) {
+  const api = fakeApi({ ...SEARCH, ...served });
+  render(Search, { query });
+  await waitFor(() => {
+    expect(textOf(pane('fares'))).not.toContain('Loading');
+  });
+  const lastQuery = () => api.sent('GET fares').at(-1)?.query;
+  return { api, lastQuery };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(T_NOW);
+  location.hash = '#/search';
+});
+
+afterEach(async () => {
+  await press(pane('search'), 'clear');
+});
+
+describe('Search', () => {
+  it('starts with every round trip from home, cheapest first', async () => {
+    const { lastQuery } = await renderSearch();
+    expect(lastQuery()).toEqual({ trip: 'rt', per: 'date' });
+    expect(routes(pane('fares'))).toEqual(['SAN > SEA', 'LAX > SEA']);
+    expect(textOf(pane('fares'))).toContain('2 found');
+  });
+
+  it('answers a question about places, dates and nights', async () => {
+    const { lastQuery } = await renderSearch();
+    await enter(screen.getByLabelText('from'), 'SoCal');
+    await enter(screen.getByLabelText('to'), 'Japan');
+    await press(pane('search'), '3 months');
+    await enter(screen.getByLabelText('fewest nights'), '7');
+    await waitFor(() => {
+      expect(lastQuery()).toEqual({
+        origins: 'SoCal',
+        destinations: 'Japan',
+        trip: 'rt',
+        depart_to: '2027-04-02',
+        min_nights: '7',
+        per: 'date',
+      });
+    });
+    expect(location.hash).toContain('destinations=Japan');
+  });
+
+  it('takes its filters from the address', async () => {
+    const { lastQuery } = await renderSearch('destinations=Japan&weekdays=fri%2C+sat');
+    expect(lastQuery()).toMatchObject({ destinations: 'Japan', weekdays: 'fri, sat' });
+    const friday = screen.getByRole('button', { name: 'fri' });
+    expect(friday.getAttribute('aria-pressed')).toBe('true');
+    await fireEvent.click(friday);
+    await waitFor(() => {
+      expect(lastQuery()).toMatchObject({ weekdays: 'sat' });
+    });
+  });
+
+  it('remembers its filters after a visit to another view', async () => {
+    const { lastQuery } = await renderSearch('destinations=Japan');
+    await enter(screen.getByLabelText('price up to'), '800');
+    render(Search, { query: '' });
+    await waitFor(() => {
+      expect(lastQuery()).toMatchObject({ destinations: 'Japan', max_price: '800' });
+    });
+    screen.getAllByRole('heading', { name: 'search' })[0].closest('.layout')?.remove();
+  });
+
+  it('lists each destination once on request', async () => {
+    const { lastQuery } = await renderSearch();
+    await press(pane('fares'), 'best per destination');
+    await waitFor(() => {
+      expect(lastQuery()).toMatchObject({ per: 'destination' });
+    });
+  });
+
+  it('sorts by the price with a bag', async () => {
+    await renderSearch();
+    await press(pane('fares'), 'with bag');
+    expect(routes(pane('fares'))).toEqual(['LAX > SEA', 'SAN > SEA']);
+    expect(await headersThatSort(pane('fares'))).toContain('nights');
+  });
+
+  it('says when more fares fit than are listed', async () => {
+    await renderSearch('', { 'GET fares': () => ({ ...FOUND, total: 3747 }) });
+    expect(textOf(pane('fares'))).toContain('the 2 cheapest of 3,747');
+  });
+
+  it('says what to do when nothing fits', async () => {
+    await renderSearch('', { 'GET fares': () => NOTHING });
+    expect(textOf(pane('fares'))).toContain('No stored fare fits.');
+  });
+
+  it('names a place it does not know', async () => {
+    const { api } = await renderSearch();
+    api.serve('GET fares', rejection(400, 'unknown place: Atlantis'));
+    await enter(screen.getByLabelText('to'), 'Atlantis');
+    await screen.findByRole('alert');
+    expect(alerts(pane('fares'))).toEqual(['could not load: unknown place: Atlantis']);
+  });
+
+  it('searches live and reads the fares again as the searches finish', async () => {
+    const { api } = await renderSearch('destinations=Japan', {
+      'POST fares/search': () => ({ queued: 12 }),
+    });
+    api.serve('GET fares', () => ({ ...FOUND, progress: { queued: 12 } }));
+    await press(pane('search'), 'search live');
+    await screen.findByText('12 live searches under way');
+    expect(api.sent('POST fares/search')[0].body).toMatchObject({ destinations: 'Japan' });
+    const reads = api.sent('GET fares').length;
+    live.jobPulse += 1;
+    await waitFor(() => {
+      expect(api.sent('GET fares')).toHaveLength(reads + 1);
+    });
+  });
+
+  it('says so when there is nothing left to search', async () => {
+    await renderSearch('destinations=Japan', { 'POST fares/search': () => ({ queued: 0 }) });
+    await press(pane('search'), 'search live');
+    await screen.findByText('every date here was priced in the last day');
+  });
+
+  it('needs a destination for a live search', async () => {
+    await renderSearch();
+    const button = within(pane('search')).getByRole('button', { name: 'search live' });
+    expect(button.hasAttribute('disabled')).toBe(true);
+  });
+});

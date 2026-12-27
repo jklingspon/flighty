@@ -64,6 +64,12 @@ export type Fare = FlightDetails &
 
 export type RadarFare = Fare & DestinationPlace;
 
+export type FareSearch = {
+  total: number;
+  fares: RadarFare[];
+  progress: { queued: number };
+};
+
 export type Throwaway = RadarFare & { one_way_price: number; seen_at: number };
 
 export type Tip = {

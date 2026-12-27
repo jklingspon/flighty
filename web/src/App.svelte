@@ -8,6 +8,7 @@
   import Feed from './views/Feed.svelte';
   import Radar from './views/Radar.svelte';
   import RouteView from './views/RouteView.svelte';
+  import Search from './views/Search.svelte';
   import Setup from './views/Setup.svelte';
   import Skiplag from './views/Skiplag.svelte';
   import System from './views/System.svelte';
@@ -56,6 +57,10 @@
   <main>
     {#if route.view === 'feed'}
       <Feed />
+    {:else if route.view === 'search'}
+      {#key route.args[0]}
+        <Search query={route.args[0] ?? ''} />
+      {/key}
     {:else if route.view === 'radar'}
       <Radar />
     {:else if route.view === 'route'}

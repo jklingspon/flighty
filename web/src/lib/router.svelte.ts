@@ -1,4 +1,13 @@
-export const VIEWS = ['feed', 'radar', 'route', 'chains', 'skiplag', 'setup', 'system'] as const;
+export const VIEWS = [
+  'feed',
+  'search',
+  'radar',
+  'route',
+  'chains',
+  'skiplag',
+  'setup',
+  'system',
+] as const;
 type ViewName = (typeof VIEWS)[number];
 
 const DEFAULT_VIEW: ViewName = 'feed';
