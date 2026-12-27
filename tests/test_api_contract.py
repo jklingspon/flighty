@@ -51,6 +51,8 @@ CONTRACT = [
     (schemas.Fare, "Fare", {"carrier"}),
     (schemas.StoredFare, "Fare", {"carrier", "first_seen"}),
     (schemas.RadarFare, "RadarFare", {"carrier"}),
+    (schemas.FareSearch, "FareSearch", set()),
+    (Progress, "FareSearch.progress", {"finished"}),
     (schemas.Throwaway, "Throwaway", {"carrier", "first_seen"}),
     (StoredTip, "Tip", {"price", "first_seen"}),
     (schemas.Collapse, "Collapse", {*TICKET, *PLACE_DETAILS}),

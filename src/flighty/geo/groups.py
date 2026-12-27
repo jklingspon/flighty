@@ -51,12 +51,17 @@ def resolve_spec(index: AirportIndex, spec: str) -> Resolution:
     return Resolution(tuple(airports), tuple(continents), tuple(unresolved))
 
 
-def load_groups(db: Database, index: AirportIndex, role: str | None = None) -> list[WatchGroup]:
-    stored = db.select(
-        StoredGroup,
-        f"SELECT {StoredGroup.columns()} FROM watch_group ORDER BY role DESC, weight DESC, name",
+def resolve_places(db: Database, index: AirportIndex, text: str) -> Resolution:
+    """Resolves a text that can name stored groups as well as airports, cities and countries."""
+    spec_of_group = {group.name.lower(): group.spec for group in _stored_groups(db)}
+    spec = spec_of_group.get(text.strip().lower(), text)
+    return resolve_spec(
+        index, ", ".join(spec_of_group.get(token.lower(), token) for token in _tokens(spec))
     )
-    groups = [_resolved(index, group) for group in stored]
+
+
+def load_groups(db: Database, index: AirportIndex, role: str | None = None) -> list[WatchGroup]:
+    groups = [_resolved(index, group) for group in _stored_groups(db)]
     return [group for group in groups if role is None or group.role == role]
 
 
@@ -70,6 +75,13 @@ def seed_default_groups(db: Database) -> None:
         return
     db.executemany(
         "INSERT INTO watch_group(name, role, spec, weight) VALUES (?, ?, ?, ?)", DEFAULT_GROUPS
+    )
+
+
+def _stored_groups(db: Database) -> list[StoredGroup]:
+    return db.select(
+        StoredGroup,
+        f"SELECT {StoredGroup.columns()} FROM watch_group ORDER BY role DESC, weight DESC, name",
     )
 
 

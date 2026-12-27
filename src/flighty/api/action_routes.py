@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from flighty.api import requests, schemas
 from flighty.api.context import UNPROCESSABLE, ModelRouter, RunningApp
+from flighty.api.fare_search import enqueue_live_searches
 from flighty.app import App
 from flighty.chain import planner
 from flighty.chain.solver import Stay
@@ -42,6 +43,12 @@ def check_fare(app: RunningApp, body: requests.FareCheck) -> schemas.Queued:
     _require_known_airports(app, body.origin, body.destination)
     queued = jobs.enqueue_fare_check(app.db, body.trip(), app.settings.get("trip.max_stops"))
     return schemas.Queued(queued=queued)
+
+
+@router.post("/api/fares/search")
+def search_live(app: RunningApp, body: requests.FareFilter) -> schemas.Queued:
+    """Queues live searches of the dates the filter covers and no recent search has priced."""
+    return schemas.Queued(queued=enqueue_live_searches(app, body))
 
 
 @router.post("/api/chains/solve")

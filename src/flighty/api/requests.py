@@ -58,6 +58,24 @@ Weekdays = Annotated[str, AfterValidator(_weekday_list)]
 AirlineCodes = Annotated[str, AfterValidator(_airline_list)]
 Count = Annotated[int, Field(ge=0)]
 OptionalCount = Annotated[Count | None, BeforeValidator(_blank_as_none)]
+OptionalPrice = Annotated[float | None, BeforeValidator(_blank_as_none)]
+
+
+class FareFilter(BaseModel):
+    """What the search view asks for, where a blank field sets no limit."""
+
+    origins: str = ""
+    destinations: str = ""
+    trip: Literal["any", "rt", "ow"] = "rt"
+    depart_from: OptionalDate = None
+    depart_to: OptionalDate = None
+    min_nights: OptionalCount = None
+    max_nights: OptionalCount = None
+    max_price: OptionalPrice = None
+    max_stops: OptionalCount = None
+    max_hours: OptionalCount = None
+    weekdays: Weekdays = ""
+    per: Literal["date", "destination"] = "date"
 
 
 class RouteSweep(BaseModel):

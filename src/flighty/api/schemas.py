@@ -111,6 +111,14 @@ class RadarFare(Fare, DestinationPlace):
     pass
 
 
+class FareSearch(BaseModel):
+    """The cheapest fares that fit a filter, how many fit, and the live searches under way."""
+
+    total: int
+    fares: list[RadarFare]
+    progress: Progress
+
+
 class Throwaway(StoredFare, DestinationPlace):
     one_way_price: float
     seen_at: int

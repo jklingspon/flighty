@@ -1,8 +1,10 @@
 """Routes that read the boards of the web interface."""
 
-from fastapi import Response
+from typing import Annotated
 
-from flighty.api import schemas
+from fastapi import Query, Response
+
+from flighty.api import requests, schemas
 from flighty.api.best_now import best_now_board
 from flighty.api.boards import (
     collapse_board,
@@ -13,6 +15,7 @@ from flighty.api.boards import (
 )
 from flighty.api.context import ModelRouter, RunningApp, RunningScanner
 from flighty.api.deal_board import deal_board
+from flighty.api.fare_search import find_fares
 from flighty.api.hidden_city import hidden_city_board, skiplag_board
 from flighty.api.other_gateways import gateway_board
 from flighty.api.route_detail import route_detail
@@ -43,6 +46,11 @@ def deals(app: RunningApp, state: str = "active", limit: int = 200) -> list[sche
 def radar(app: RunningApp, origins: str = "", kind: str = ROUND_TRIP) -> list[schemas.RadarFare]:
     requested = [code.strip().upper() for code in origins.split(",") if code.strip()]
     return radar_board(app, requested or enabled_airports(app.db, app.index, "origin"), kind)
+
+
+@router.get("/api/fares")
+def fares(app: RunningApp, wanted: Annotated[requests.FareFilter, Query()]) -> schemas.FareSearch:
+    return find_fares(app, wanted)
 
 
 @router.get("/api/route")

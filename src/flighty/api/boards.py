@@ -54,7 +54,7 @@ def radar_board(app: App, origins: list[str], kind: str) -> list[schemas.RadarFa
         "WHERE z_rank = ? ORDER BY z",
         (_kind_shown(kind), *origins, today().isoformat(), MOST_UNDERPRICED),
     )
-    return [_radar_fare(app, fare) for fare in fares]
+    return [radar_fare(app, fare) for fare in fares]
 
 
 def throwaway_board(app: App, limit: int) -> list[schemas.Throwaway]:
@@ -104,7 +104,7 @@ def _kind_shown(kind: str) -> str:
     return ROUND_TRIP if kind == ROUND_TRIP else ONE_WAY
 
 
-def _radar_fare(app: App, fare: Fare) -> schemas.RadarFare:
+def radar_fare(app: App, fare: Fare) -> schemas.RadarFare:
     return shown(
         schemas.RadarFare,
         fare,
