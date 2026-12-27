@@ -37,7 +37,8 @@ FOLLOW_UP_PRIORITY = 2.0
 FOLLOW_UP_TAG_PREFIX = "follow:"
 AUDIT_PRIORITY = 6.0
 AUDIT_TAG_PREFIX = "audit:"
-CHECK_PRIORITY = 9.0
+REQUESTED_PRIORITY = 9.5
+MATCH_PRIORITY = 9.0
 MATCH_TAG_PREFIX = "match:"
 MATCH_CHECK_HOLDS_S = 12 * SECONDS_PER_HOUR
 ONE_WAY_MATCH_PRIORITY = 1.5
@@ -84,7 +85,7 @@ class SearchJob:
 
     @property
     def is_urgent(self) -> bool:
-        return self.priority >= TIP_PRIORITY
+        return self.priority >= REQUESTED_PRIORITY
 
 
 @dataclass(frozen=True)
@@ -236,7 +237,7 @@ def enqueue_fare_check(db: Database, trip: Trip, max_stops: int) -> int:
     tag = f"check:{trip.origin}-{trip.destination}"
     if is_queued(db, tag):
         return 0
-    enqueue_search(db, _single_route_request(trip, max_stops), CHECK_PRIORITY, tag)
+    enqueue_search(db, _single_route_request(trip, max_stops), REQUESTED_PRIORITY, tag)
     return 1
 
 
@@ -246,7 +247,7 @@ def enqueue_match_check(db: Database, trip: Trip, max_stops: int) -> int:
     tag = f"{MATCH_TAG_PREFIX}{trip.origin}-{trip.destination}:{dates}"
     if was_queued_since(db, tag, now() - MATCH_CHECK_HOLDS_S):
         return 0
-    enqueue_search(db, _single_route_request(trip, max_stops), CHECK_PRIORITY, tag)
+    enqueue_search(db, _single_route_request(trip, max_stops), MATCH_PRIORITY, tag)
     return 1
 
 

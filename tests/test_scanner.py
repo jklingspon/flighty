@@ -290,6 +290,13 @@ def test_the_check_of_a_collapse_goes_before_a_deal_due_for_verification(app, go
     assert google.searches == [TOKYO]
 
 
+def test_a_check_asked_for_in_the_interface_goes_before_a_deal_due_for_verification(app, google):
+    ingest_quotes(app, [quote(40.0, "KIX", source="skiplagged")])
+    jobs.enqueue_fare_check(app.db, Trip("SAN", "NRT", DEPART), max_stops=2)
+    Scanner(app).google_step()
+    assert google.searches == [SearchRequest(("SAN",), ("NRT",), DEPART, "", 2)]
+
+
 def test_a_deal_due_for_verification_goes_before_the_queued_jobs(app, google):
     ingest_quotes(app, [quote(40.0, "KIX", source="skiplagged")])
     jobs.enqueue_search(app.db, TOKYO, 5.0, "check")
