@@ -191,6 +191,12 @@ heading counts all that fit. A stop or time limit leaves out fares whose flight 
 for each. The way back leaves from the same city and lands at any of the origins. The button shows
 the lowest total, to compare with the round trips on one ticket.
 
+`back from another city` lists trips that land in one city and fly home from another, both inside
+the area you search. For Europe that can be a flight to Madrid and a flight home from Barcelona. It
+shows the cheapest dates for each two cities, up to 100 rows, with the distance between them. The
+total leaves out the way from the first city to the second. A click on that route searches one-way
+flights for the days of the trip. To mix two places, name both, for example `Italy, Spain`.
+
 A live search asks for current prices. It starts by itself when no stored fare fits, and
 `search live` starts it for any filter that names a destination. It has three steps.
 

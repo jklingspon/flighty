@@ -3,7 +3,7 @@
 import math
 import random
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from itertools import batched, product
 
@@ -21,12 +21,12 @@ from flighty.geo.groups import Resolution
 from flighty.providers import LIVE_SOURCE, AreaRequest, SearchRequest
 from flighty.scan import hunts, jobs
 from flighty.scan.hunts import Cell
-from flighty.trip import ONE_WAY
+from flighty.trip import KIND_SQL, ONE_WAY, ROUND_TRIP
 
 SEARCH_TAG = "search:"
 MOST_AREA_SEARCHES = 30
 MOST_DATE_SEARCHES = 20
-MOST_RECHECKED = 5
+RECHECKED_PER_LEG = 4
 DAYS_PER_AREA_SEARCH = 30
 CODES_PER_AREA = 15
 PRICE_IS_FRESH_FOR_S = SECONDS_PER_DAY
@@ -188,14 +188,30 @@ def _date_searches(app: App, trip: WatchRule, period: Period) -> list[SearchRequ
 
 
 def _outdated_favourites(app: App, trip: WatchRule, period: Period) -> list[SearchRequest]:
-    """The cheapest stored trips again when their price is more than a day old."""
-    first, last = (day.isoformat() for day in period)
+    """The cheapest stored fares of each leg again when their price is more than a day old."""
+    out_and_there = (trip.origins, trip.destinations)
+    if trip.trip == ONE_WAY:
+        return _outdated(app, trip, (*out_and_there, ONE_WAY), period)
+    first, last = period
+    any_day = replace(trip, depart_from="", depart_to="", limits=TripLimits())
+    back_period = first, last + timedelta(days=LONGEST_STAY_PAIRED)
+    return [
+        *_outdated(app, trip, (*out_and_there, ROUND_TRIP), period),
+        *_outdated(app, trip, (*out_and_there, ONE_WAY), period),
+        *_outdated(app, any_day, (trip.destinations, trip.origins, ONE_WAY), back_period),
+    ]
+
+
+def _outdated(
+    app: App, trip: WatchRule, leg: tuple[frozenset[str], frozenset[str], str], period: Period
+) -> list[SearchRequest]:
+    origins, destinations, kind = leg
     rows = app.db.query(
         "SELECT origin, destination, depart_date, return_date, last_seen FROM fare "
-        "WHERE state != 'expired' AND depart_date BETWEEN ? AND ? "
-        f"AND origin IN ({placeholders(trip.origins)}) "
-        f"AND destination IN ({placeholders(trip.destinations)}) ORDER BY price",
-        (first, last, *trip.origins, *trip.destinations),
+        f"WHERE state != 'expired' AND {KIND_SQL} = ? AND depart_date BETWEEN ? AND ? "
+        f"AND origin IN ({placeholders(origins)}) "
+        f"AND destination IN ({placeholders(destinations)}) ORDER BY price",
+        (kind, *(day.isoformat() for day in period), *origins, *destinations),
     )
     fitting = [row for row in rows if trip.allows_dates(row["depart_date"], row["return_date"])]
     t_fresh = now() - PRICE_IS_FRESH_FOR_S
@@ -207,7 +223,7 @@ def _outdated_favourites(app: App, trip: WatchRule, period: Period) -> list[Sear
             row["return_date"],
             trip.max_stops,
         )
-        for row in fitting[:MOST_RECHECKED]
+        for row in fitting[:RECHECKED_PER_LEG]
         if row["last_seen"] < t_fresh
     ]
 

@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from datetime import date, timedelta
 from itertools import pairwise
@@ -142,6 +143,18 @@ def test_a_live_search_first_checks_the_cheapest_old_prices_again(app, client):
     assert app.db.scalar(checks, (jobs.CONFIRM_PRIORITY,)) == 1
 
 
+def test_the_old_prices_of_both_one_ways_are_checked_for_a_round_trip(app, client):
+    store_fare(app, depart_date=SOON, price=300, last_seen=1)
+    store_fare(app, origin="NRT", destination="LAX", depart_date=LATER, price=310, last_seen=1)
+    client.post("/api/fares/search", json={"destinations": "NRT"})
+    rows = app.db.query("SELECT payload FROM job WHERE priority = ?", (jobs.CONFIRM_PRIORITY,))
+    checked = [jobs.search_request_from(json.loads(row["payload"])) for row in rows]
+    assert [(search.origins, search.destinations) for search in checked] == [
+        (("SAN",), ("NRT",)),
+        (("NRT",), ("LAX",)),
+    ]
+
+
 def test_a_live_search_first_asks_for_whole_areas_and_the_whole_period(app, client):
     wanted = {
         "origins": "France",
@@ -201,6 +214,33 @@ def test_the_way_back_is_the_cheapest_of_its_date(app, client):
     store_fare(app, origin="NRT", destination="LAX", depart_date=BACK, price=250)
     store_fare(app, origin="NRT", destination="SAN", depart_date=BACK, price=230)
     assert one_way_pairs(client) == [(430, 10)]
+
+
+def test_the_way_back_can_leave_from_another_city(app, client):
+    store_fare(app, depart_date=FRIDAY, price=200)
+    store_fare(app, depart_date=SATURDAY, price=220)
+    store_fare(app, destination="KIX", depart_date=FRIDAY, price=260)
+    store_fare(app, origin="KIX", destination="LAX", depart_date=SATURDAY, price=90)
+    store_fare(app, origin="KIX", destination="LAX", depart_date=BACK, price=100)
+    store_fare(app, origin="NRT", destination="LAX", depart_date=BACK, price=250)
+    found = client.get("/api/fares", params={"destinations": "Japan", "min_nights": 5}).json()
+    trips = [
+        (trip["price"], trip["way_out"]["destination"], trip["way_back"]["origin"])
+        for trip in found["open_jaws"]
+    ]
+    assert trips == [(300, "NRT", "KIX"), (510, "KIX", "NRT")]
+    assert found["open_jaws"][0]["gap_km"] == pytest.approx(490, abs=20)
+    assert found["one_way_pairs"][0]["gap_km"] == 0
+
+
+def test_a_dearer_way_out_can_make_the_cheaper_open_trip(app, client):
+    store_fare(app, depart_date=FRIDAY, price=200)
+    store_fare(app, depart_date="2099-03-10", price=210)
+    store_fare(app, origin="KIX", destination="LAX", depart_date="2099-03-20", price=100)
+    store_fare(app, origin="KIX", destination="LAX", depart_date="2099-03-12", price=300)
+    wanted = {"destinations": "Japan", "max_nights": 10}
+    (trip,) = client.get("/api/fares", params=wanted).json()["open_jaws"]
+    assert (trip["price"], trip["way_out"]["depart_date"]) == (310, "2099-03-10")
 
 
 def test_a_live_search_can_leave_today(app, client):

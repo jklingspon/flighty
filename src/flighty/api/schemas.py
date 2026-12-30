@@ -112,13 +112,14 @@ class RadarFare(Fare, DestinationPlace):
 
 
 class OneWayPair(BaseModel):
-    """A round trip on two one-way tickets."""
+    """A round trip on two one-way tickets. The gap lies between landing and the way back."""
 
     way_out: RadarFare
     way_back: RadarFare
     nights: int
     price: float
     price_with_bags: float
+    gap_km: int
 
 
 class FareSearch(BaseModel):
@@ -127,6 +128,7 @@ class FareSearch(BaseModel):
     total: int
     fares: list[RadarFare]
     one_way_pairs: list[OneWayPair]
+    open_jaws: list[OneWayPair]
     progress: Progress
     google_paused_until: int
 

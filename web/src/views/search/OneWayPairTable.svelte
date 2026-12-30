@@ -2,8 +2,18 @@
   import ExternalLink from '../../components/ExternalLink.svelte';
   import RouteLink from '../../components/RouteLink.svelte';
   import SortHeaderRow from '../../components/SortHeaderRow.svelte';
-  import { fareId } from '../../lib/fareFilter';
-  import { age, dayAndDate, flightSummary, nightsLabel, sourceLabel, usd } from '../../lib/format';
+  import { epochDaysOf, isoDateOnDay } from '../../lib/dates';
+  import { fareId, NO_FILTER, toQuery } from '../../lib/fareFilter';
+  import {
+    age,
+    dayAndDate,
+    flightSummary,
+    nightsLabel,
+    routeLabel,
+    sourceLabel,
+    usd,
+  } from '../../lib/format';
+  import { hrefTo } from '../../lib/router.svelte';
   import { createSort, type Column, type HeaderCell } from '../../lib/sort.svelte';
   import type { OneWayPair, RadarFare } from '../../lib/types';
 
@@ -15,7 +25,10 @@
   const COLUMNS: HeaderCell<OneWayPair>[] = [
     { label: 'out, then back', value: (pair) => pair.way_out.origin + pair.way_out.destination },
     { label: 'dates', value: (pair) => pair.way_out.depart_date },
-    { label: 'nights', value: (pair) => pair.nights },
+    [
+      { label: 'nights', value: (pair) => pair.nights },
+      { label: 'in between', value: (pair) => pair.gap_km },
+    ],
     { label: 'airline', value: (pair) => pair.way_out.airline },
     { label: 'seen', value: (pair) => -oldestCheck(pair), numeric: true },
     TOTAL,
@@ -28,6 +41,18 @@
 
   function legsOf({ way_out, way_back }: OneWayPair): RadarFare[] {
     return [way_out, way_back];
+  }
+
+  function searchBetween({ way_out, way_back }: OneWayPair): string {
+    const filter = {
+      ...NO_FILTER,
+      origins: way_out.destination,
+      destinations: way_back.origin,
+      trip: 'ow' as const,
+      depart_from: isoDateOnDay(epochDaysOf(way_out.depart_date) + 1),
+      depart_to: way_back.depart_date,
+    };
+    return hrefTo('search', toQuery(filter));
   }
 
   function oldestCheck({ way_out, way_back }: OneWayPair): number {
@@ -60,7 +85,17 @@
         <td>
           {#each legsOf(pair) as leg (fareId(leg))}<div>{dayAndDate(leg.depart_date)}</div>{/each}
         </td>
-        <td>{nightsLabel(pair.nights)}</td>
+        <td>
+          {nightsLabel(pair.nights)}
+          {#if pair.gap_km}
+            <div>
+              <a href={searchBetween(pair)} title="search one-ways between the two cities">
+                {routeLabel(pair.way_out.destination, pair.way_back.origin)}
+              </a>
+              <span class="dim">{pair.gap_km.toLocaleString('en-US')} km</span>
+            </div>
+          {/if}
+        </td>
         <td class="flights">
           {#each legsOf(pair) as leg (fareId(leg))}{@render flight(leg)}{/each}
         </td>

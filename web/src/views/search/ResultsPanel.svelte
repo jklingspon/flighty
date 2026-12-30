@@ -5,10 +5,11 @@
   import { createAttempt } from '../../lib/attempt.svelte';
   import type { FareFilter } from '../../lib/fareFilter';
   import { usd } from '../../lib/format';
-  import type { FareSearch } from '../../lib/types';
+  import type { FareSearch, OneWayPair } from '../../lib/types';
   import OneWayPairTable from './OneWayPairTable.svelte';
 
   type Per = FareFilter['per'];
+  type PairListing = { label: string; pairs: OneWayPair[] };
 
   const LISTINGS: { per: Per; label: string }[] = [
     { per: 'date', label: 'every date' },
@@ -23,10 +24,13 @@
   }: { found: FareSearch | null; error: string; per: Per; onapply: () => void } = $props();
 
   const checking = createAttempt();
-  let choosesPairs = $state<boolean | null>(null);
-  const pairs = $derived(found?.one_way_pairs ?? []);
-  const cheapestPair = $derived(Math.min(...pairs.map((pair) => pair.price)));
-  const showsPairs = $derived(pairs.length > 0 && (choosesPairs ?? found?.fares.length === 0));
+  let chosenPairs = $state<string | null>(null);
+  let choseFares = $state(false);
+  const pairListings = $derived(found ? pairListingsOf(found) : []);
+  const shownPairs = $derived(
+    pairListings.find(({ label }) => label === chosenPairs) ??
+      (found?.fares.length || choseFares ? undefined : pairListings[0]),
+  );
   const note = $derived(found ? countLabel(found) : '');
 
   function countLabel({ total, fares }: FareSearch): string {
@@ -34,8 +38,21 @@
     return total > fares.length ? `the ${fares.length} cheapest of ${count}` : `${count} found`;
   }
 
+  function pairListingsOf({ one_way_pairs, open_jaws }: FareSearch): PairListing[] {
+    const listings = [
+      { label: 'two one-ways', pairs: one_way_pairs },
+      { label: 'back from another city', pairs: open_jaws },
+    ];
+    return listings.filter(({ pairs }) => pairs.length);
+  }
+
+  function cheapest(pairs: OneWayPair[]): string {
+    return usd(Math.min(...pairs.map((pair) => pair.price)));
+  }
+
   function list(next: Per): void {
-    choosesPairs = false;
+    chosenPairs = null;
+    choseFares = true;
     per = next;
     onapply();
   }
@@ -46,26 +63,26 @@
     <ButtonGroup label="listing">
       {#each LISTINGS as listing (listing.per)}
         <button
-          class={{ active: !showsPairs && per === listing.per }}
-          aria-pressed={!showsPairs && per === listing.per}
+          class={{ active: !shownPairs && per === listing.per }}
+          aria-pressed={!shownPairs && per === listing.per}
           onclick={() => list(listing.per)}
         >
           {listing.label}
         </button>
       {/each}
-      {#if pairs.length}
+      {#each pairListings as { label, pairs } (label)}
         <button
-          class={{ active: showsPairs }}
-          aria-pressed={showsPairs}
-          onclick={() => (choosesPairs = true)}
+          class={{ active: shownPairs?.label === label }}
+          aria-pressed={shownPairs?.label === label}
+          onclick={() => (chosenPairs = label)}
         >
-          two one-ways from {usd(cheapestPair)}
+          {label} from {cheapest(pairs)}
         </button>
-      {/if}
+      {/each}
     </ButtonGroup>
   {/snippet}
-  {#if showsPairs}
-    <OneWayPairTable {pairs} />
+  {#if shownPairs}
+    <OneWayPairTable pairs={shownPairs.pairs} />
   {:else}
     <FareTable fares={found?.fares ?? []} firstSort="price" {checking}>
       {#snippet empty()}

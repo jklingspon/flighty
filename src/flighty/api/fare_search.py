@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from flighty.alerts.trip_limits import WEEKDAYS
 from flighty.api import live_search, requests, schemas
 from flighty.api.boards import radar_fare
-from flighty.api.one_way_pairs import cheapest_pairs
+from flighty.api.one_way_pairs import cheapest_open_jaws, cheapest_pairs
 from flighty.api.places import places_named, places_named_or_home
 from flighty.app import App
 from flighty.clock import today
@@ -18,7 +18,7 @@ from flighty.trip import KIND_SQL, ONE_WAY
 
 FARES_SHOWN = 500
 WAYS_OUT_PAIRED = 300
-WAYS_BACK_PAIRED = 3000
+ONE_WAYS_READ = 5000
 NIGHTS = "julianday(return_date) - julianday(depart_date)"
 LIMITS = {
     "depart_from": "depart_date >= ?",
@@ -50,10 +50,12 @@ def find_fares(app: App, wanted: requests.FareFilter) -> schemas.FareSearch:
     sides = _sides(app, wanted)
     cheapest, values = _cheapest_per_row(sides, wanted)
     fares = app.db.select(Fare, f"{cheapest} ORDER BY price LIMIT ?", (*values, FARES_SHOWN))
+    pairs, open_jaws = _on_two_one_ways(app, sides, wanted)
     return schemas.FareSearch(
         total=app.db.scalar(f"SELECT COUNT(*) FROM ({cheapest})", values),
         fares=[radar_fare(app, fare) for fare in fares],
-        one_way_pairs=_one_way_pairs(app, sides, wanted),
+        one_way_pairs=pairs,
+        open_jaws=open_jaws,
         progress=jobs.progress(app.db, live_search.tag_of(wanted)),
         google_paused_until=_google_paused_until(app),
     )
@@ -67,25 +69,30 @@ def _sides(app: App, wanted: requests.FareFilter) -> Sides:
     )
 
 
-def _one_way_pairs(app: App, sides: Sides, wanted: requests.FareFilter) -> list[schemas.OneWayPair]:
+def _on_two_one_ways(
+    app: App, sides: Sides, wanted: requests.FareFilter
+) -> tuple[list[schemas.OneWayPair], list[schemas.OneWayPair]]:
+    """The trips that fly back from the city they landed in, and those from another one."""
     if wanted.trip == ONE_WAY or not sides.destinations:
-        return []
+        return [], []
     back_sides = Sides(origins=sides.destinations, destinations=sides.origins)
     any_day = {"depart_to": None, "weekdays": ""}
-    pairs = cheapest_pairs(
-        app,
-        ways_out=_one_ways(app, sides, wanted, WAYS_OUT_PAIRED),
-        ways_back=_one_ways(app, back_sides, wanted.model_copy(update=any_day), WAYS_BACK_PAIRED),
-        stay=(wanted.min_nights or 1, wanted.max_nights or requests.DEFAULT_MAX_NIGHTS),
-    )
-    most = wanted.max_price
+    ways_out = _one_ways(app, sides, wanted)
+    ways_back = _one_ways(app, back_sides, wanted.model_copy(update=any_day))
+    stay = (wanted.min_nights or 1, wanted.max_nights or requests.DEFAULT_MAX_NIGHTS)
+    pairs = cheapest_pairs(app, ways_out[:WAYS_OUT_PAIRED], ways_back, stay)
+    open_jaws = cheapest_open_jaws(app, ways_out, ways_back, stay)
+    return _affordable(pairs, wanted.max_price), _affordable(open_jaws, wanted.max_price)
+
+
+def _affordable(pairs: list[schemas.OneWayPair], most: float | None) -> list[schemas.OneWayPair]:
     return [pair for pair in pairs if most is None or pair.price <= most]
 
 
-def _one_ways(app: App, sides: Sides, wanted: requests.FareFilter, most: int) -> list[Fare]:
+def _one_ways(app: App, sides: Sides, wanted: requests.FareFilter) -> list[Fare]:
     one_way = wanted.model_copy(update={"trip": ONE_WAY, "max_price": None, "per": "date"})
     cheapest, values = _cheapest_per_row(sides, one_way)
-    return app.db.select(Fare, f"{cheapest} ORDER BY price LIMIT ?", (*values, most))
+    return app.db.select(Fare, f"{cheapest} ORDER BY price LIMIT ?", (*values, ONE_WAYS_READ))
 
 
 def _cheapest_per_row(sides: Sides, wanted: requests.FareFilter) -> tuple[str, list]:

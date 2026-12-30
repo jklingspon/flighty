@@ -13,6 +13,7 @@ const FOUND = {
   total: 2,
   fares: [FRONTIER, ALASKA],
   one_way_pairs: [],
+  open_jaws: [],
   progress: { queued: 0, finished: 0 },
 };
 const NOTHING = { ...FOUND, total: 0, fares: [] };
@@ -111,6 +112,7 @@ describe('Search', () => {
       nights: 8,
       price: 160,
       price_with_bags: 230,
+      gap_km: 0,
     };
     await renderSearch('destinations=SEA', {
       'GET fares': () => ({ ...FOUND, one_way_pairs: [pair] }),
@@ -123,6 +125,27 @@ describe('Search', () => {
     expect(text).toContain('+$70 bags');
     await press(pane('fares'), 'every date');
     expect(routes(pane('fares'))).toEqual(['SAN > SEA', 'LAX > SEA']);
+  });
+
+  it('lists trips home from another city, with a search for the flight in between', async () => {
+    const openJaw = {
+      way_out: fare({ origin: 'LAX', destination: 'MAD', depart_date: '2027-03-01', price: 290 }),
+      way_back: fare({ origin: 'BCN', destination: 'LAX', depart_date: '2027-03-15', price: 287 }),
+      nights: 14,
+      price: 577,
+      price_with_bags: 577,
+      gap_km: 483,
+    };
+    await renderSearch('destinations=Europe', {
+      'GET fares': () => ({ ...FOUND, open_jaws: [openJaw] }),
+    });
+    await press(pane('fares'), 'back from another city from $577');
+    expect(textOf(pane('fares'))).toContain('483 km');
+    const between = within(pane('fares')).getByRole('link', { name: 'MAD > BCN' });
+    expect(between.getAttribute('href')).toBe(
+      '#/search/origins=MAD&destinations=BCN&trip=ow' +
+        '&depart_from=2027-03-02&depart_to=2027-03-15&per=date',
+    );
   });
 
   it('says when more fares fit than are listed', async () => {

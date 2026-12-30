@@ -70,12 +70,14 @@ export type OneWayPair = {
   nights: number;
   price: number;
   price_with_bags: number;
+  gap_km: number;
 };
 
 export type FareSearch = {
   total: number;
   fares: RadarFare[];
   one_way_pairs: OneWayPair[];
+  open_jaws: OneWayPair[];
   progress: { queued: number; finished: number };
   google_paused_until: number;
 };
