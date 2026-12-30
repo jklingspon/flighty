@@ -123,7 +123,7 @@ describe('Search', () => {
     expect(text).toContain('SEA > SAN');
     expect(text).toContain('8 nights');
     expect(text).toContain('+$70 bags');
-    await press(pane('fares'), 'every date');
+    await press(pane('fares'), 'cheapest per date');
     expect(routes(pane('fares'))).toEqual(['SAN > SEA', 'LAX > SEA']);
   });
 
@@ -196,6 +196,23 @@ describe('Search', () => {
       expect(api.sent('POST fares/search')).toHaveLength(1);
     });
     expect(api.sent('POST fares/search')[0].body).toMatchObject({ origins: 'EDI' });
+  });
+
+  it('lists every flight of a single day and searches it live', async () => {
+    const { api, lastQuery } = await renderSearch('origins=MAN&destinations=LAX&trip=ow', {
+      'POST fares/search': () => ({ queued: 6 }),
+    });
+    expect(api.sent('POST fares/search')).toHaveLength(0);
+    await enter(screen.getByLabelText('earliest departure'), '2026-12-31');
+    await enter(screen.getByLabelText('latest departure'), '2026-12-31');
+    await waitFor(() => {
+      expect(lastQuery()).toMatchObject({ per: 'flight' });
+      expect(api.sent('POST fares/search')).toHaveLength(1);
+    });
+    await enter(screen.getByLabelText('latest departure'), '2027-01-31');
+    await waitFor(() => {
+      expect(lastQuery()).toMatchObject({ per: 'date' });
+    });
   });
 
   it('does not repeat a live search that found nothing', async () => {

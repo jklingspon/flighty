@@ -178,6 +178,7 @@ class Flight(TableRow):
     last_price: float
     last_seen: int
     low_price: float
+    source: str
 
     @property
     def trip(self) -> Trip:

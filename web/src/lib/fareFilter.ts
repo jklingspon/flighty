@@ -12,7 +12,7 @@ export type FareFilter = {
   max_stops: number | null;
   max_hours: number | null;
   weekdays: string;
-  per: 'date' | 'destination';
+  per: 'date' | 'destination' | 'flight';
 };
 
 export const NO_FILTER: FareFilter = {
@@ -56,6 +56,11 @@ export function toggleWeekday(weekdays: string, day: string): string {
   return chosen.join(', ');
 }
 
+export function isOneDay({ depart_from, depart_to }: FareFilter): boolean {
+  return depart_from !== '' && depart_from === depart_to;
+}
+
 export function fareId(fare: Fare): string {
-  return [fare.origin, fare.destination, fare.depart_date, fare.return_date].join('/');
+  const { origin, destination, depart_date, return_date, flight_numbers } = fare;
+  return [origin, destination, depart_date, return_date, flight_numbers].join('/');
 }

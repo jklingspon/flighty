@@ -39,6 +39,7 @@ FOLLOW_UP_PRIORITY = 2.0
 FOLLOW_UP_TAG_PREFIX = "follow:"
 AUDIT_PRIORITY = 6.0
 AUDIT_TAG_PREFIX = "audit:"
+REQUESTED_TAG_PREFIX = "search:"
 CONFIRM_PRIORITY = 10.5
 REQUESTED_PRIORITY = 9.5
 CONFIRMED_PER_AREA = 3
@@ -96,6 +97,7 @@ class SearchJob:
 @dataclass(frozen=True)
 class SkiplaggedJob:
     id: int
+    tag: str
     origin: str
     destination: str
     depart_date: str
@@ -147,6 +149,20 @@ def enqueue_skiplagged(db: Database, origin: str, destination: str, depart_date:
         db.execute(ENQUEUE, named(job))
 
 
+def enqueue_day_listings(db: Database, routes: Iterable[Route], depart_date: str, tag: str) -> None:
+    """Asks Skiplagged for every flight of the routes on one day."""
+    created_at = now()
+    payloads = [
+        {"origin": origin, "destination": destination, "depart_date": depart_date}
+        for origin, destination in routes
+    ]
+    queued = [
+        NewJob(SKIPLAGGED, json.dumps(payload), REQUESTED_PRIORITY, tag, created_at)
+        for payload in payloads
+    ]
+    db.executemany(ENQUEUE, [named(job) for job in queued])
+
+
 def enqueue_area_searches(db: Database, requests: Iterable[AreaRequest], tag: str) -> None:
     created_at = now()
     queued = [
@@ -182,7 +198,7 @@ def next_skiplagged_job(db: Database) -> SkiplaggedJob | None:
     queued = db.one(NEXT_QUEUED, (SKIPLAGGED, now()))
     if queued is None:
         return None
-    return SkiplaggedJob(queued["id"], **json.loads(queued["payload"]))
+    return SkiplaggedJob(queued["id"], queued["tag"], **json.loads(queued["payload"]))
 
 
 def next_area_job(db: Database) -> AreaJob | None:

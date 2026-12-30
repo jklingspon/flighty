@@ -8,8 +8,8 @@ import pytest
 from api_client import api_client
 from flighty.api import fare_search, live_search
 from flighty.clock import now
-from flighty.providers import AreaRequest, SearchRequest
-from flighty.scan import jobs
+from flighty.providers import AreaRequest, Quote, SearchRequest
+from flighty.scan import flight_log, jobs
 from stored import queued_areas, queued_searches, store_fare, store_row
 
 FRIDAY = "2099-03-06"
@@ -241,6 +241,32 @@ def test_a_dearer_way_out_can_make_the_cheaper_open_trip(app, client):
     wanted = {"destinations": "Japan", "max_nights": 10}
     (trip,) = client.get("/api/fares", params=wanted).json()["open_jaws"]
     assert (trip["price"], trip["way_out"]["depart_date"]) == (310, "2099-03-10")
+
+
+def nonstop_flight(numbers: str, price: float, source: str = "google") -> Quote:
+    trip = ("LAX", "NRT", FRIDAY, "")
+    return Quote(*trip, price, 0, "ZG", 700, "", source, t_depart="09:05", flight_numbers=numbers)
+
+
+def test_every_flight_of_a_date_is_listed_with_the_cheapest_fare(app, client):
+    store_fare(app, origin="LAX", depart_date=FRIDAY, price=300, flight_numbers="ZG23")
+    flight_log.record(app.db, [nonstop_flight("ZG23", 310), nonstop_flight("JL61", 900)], now())
+    flight_log.record(app.db, [nonstop_flight("NH5", 950)], seen_at=1)
+    wanted = {"destinations": "NRT", "trip": "ow", "per": "flight"}
+    found = client.get("/api/fares", params=wanted).json()
+    assert [fare["flight_numbers"] for fare in found["fares"]] == ["ZG23", "JL61"]
+    dearest = found["fares"][-1]
+    assert (dearest["price"], dearest["t_depart"], dearest["zone"]) == (900, "09:05", "PST")
+    assert prices(client, destinations="NRT", trip="ow") == [300]
+
+
+def test_a_live_search_of_one_day_asks_for_every_flight(app, client):
+    wanted = {"origins": "LAX", "destinations": "NRT", "trip": "ow"}
+    client.post("/api/fares/search", json=wanted | {"depart_from": SOON, "depart_to": SOON})
+    assert [area.max_stops for area in queued_areas(app)] == [2, 1, 0]
+    listed = jobs.next_skiplagged_job(app.db)
+    assert (listed.origin, listed.destination, listed.depart_date) == ("LAX", "NRT", SOON)
+    assert listed.tag.startswith(jobs.REQUESTED_TAG_PREFIX)
 
 
 def test_a_live_search_can_leave_today(app, client):

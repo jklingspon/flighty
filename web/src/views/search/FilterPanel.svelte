@@ -65,7 +65,11 @@
   }
 </script>
 
-<Panel title="search" note="every stored fare, by place, date, length and price" error={failure}>
+<Panel
+  title="search"
+  note="stored fares, with departures in the local time of the airport"
+  error={failure}
+>
   {#snippet actions()}
     <span class="notice" role="status">
       {status}

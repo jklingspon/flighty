@@ -6,7 +6,14 @@
   import { untrack } from 'svelte';
   import { get, send } from '../lib/api';
   import { createAttempt } from '../lib/attempt.svelte';
-  import { filledIn, fromQuery, NO_FILTER, toQuery, type FareFilter } from '../lib/fareFilter';
+  import {
+    filledIn,
+    fromQuery,
+    isOneDay,
+    NO_FILTER,
+    toQuery,
+    type FareFilter,
+  } from '../lib/fareFilter';
   import { trackPulse } from '../lib/live.svelte';
   import { createQuery } from '../lib/refresh.svelte';
   import { hrefTo } from '../lib/router.svelte';
@@ -37,7 +44,8 @@
   function wasNeverSearched({ question, total, progress }: Answer): boolean {
     const isCurrent = question === toQuery(applied);
     const hasSearches = progress.queued + progress.finished > 0;
-    return isCurrent && total === 0 && !hasSearches && question !== lastSearchedUnasked;
+    const isIncomplete = total === 0 || isOneDay(applied);
+    return isCurrent && isIncomplete && !hasSearches && question !== lastSearchedUnasked;
   }
 
   function apply(): void {
@@ -45,6 +53,11 @@
     message = '';
     lastQuery = toQuery(applied);
     history.replaceState(null, '', hrefTo('search', lastQuery));
+  }
+
+  function applyFields(): void {
+    if (isOneDay(filter) !== isOneDay(applied)) filter.per = isOneDay(filter) ? 'flight' : 'date';
+    apply();
   }
 
   function clear(): void {
@@ -81,7 +94,7 @@
     googlePausedUntil={found.value?.google_paused_until ?? 0}
     {message}
     failure={groups.error || searching.failure}
-    onapply={apply}
+    onapply={applyFields}
     onclear={clear}
     onsearch={searchLive}
   />

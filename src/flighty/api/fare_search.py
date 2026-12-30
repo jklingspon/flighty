@@ -1,7 +1,7 @@
 """The search view: stored fares that fit a filter."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from flighty.alerts.trip_limits import WEEKDAYS
 from flighty.api import live_search, requests, schemas
@@ -13,8 +13,8 @@ from flighty.clock import today
 from flighty.db import placeholders
 from flighty.db.rows import Fare
 from flighty.providers import LIVE_SOURCE
-from flighty.scan import jobs
-from flighty.trip import KIND_SQL, ONE_WAY
+from flighty.scan import flight_log, jobs
+from flighty.trip import ECONOMY, KIND_SQL, ONE_WAY
 
 FARES_SHOWN = 500
 WAYS_OUT_PAIRED = 300
@@ -29,12 +29,31 @@ LIMITS = {
     "max_stops": "stops <= ?",
     "max_hours": "duration_min <= 60 * ?",
 }
-ONE_ROW_PER = {
-    "date": "origin, destination, depart_date, return_date",
-    "destination": "destination",
-}
+TRIP = "origin, destination, depart_date, return_date"
+FLIGHTS_WITH_FARES = (
+    f"(SELECT {Fare.columns()} FROM fare UNION ALL "
+    f"SELECT {TRIP}, last_price, stops, carrier, duration_min, via, cabin, t_depart, "
+    "flight_numbers, link, source, first_seen, last_seen, NULL, NULL, 'live' FROM flight "
+    f"WHERE cabin = '{ECONOMY}' AND last_seen > unixepoch() - {flight_log.SEEN_WITHIN_S})"
+)
 SUNDAY_FIRST = ("sun", *WEEKDAYS[:-1])
 Condition = tuple[str, list]
+
+
+@dataclass(frozen=True)
+class Listing:
+    """One row for each group of fares that share the given columns."""
+
+    fares: str
+    one_row_per: str
+    first_in_row: str = "price"
+
+
+LISTINGS = {
+    "date": Listing("fare", TRIP),
+    "destination": Listing("fare", "destination"),
+    "flight": Listing(FLIGHTS_WITH_FARES, f"{TRIP}, flight_numbers", "last_seen DESC, price"),
+}
 
 
 @dataclass(frozen=True)
@@ -53,12 +72,19 @@ def find_fares(app: App, wanted: requests.FareFilter) -> schemas.FareSearch:
     pairs, open_jaws = _on_two_one_ways(app, sides, wanted)
     return schemas.FareSearch(
         total=app.db.scalar(f"SELECT COUNT(*) FROM ({cheapest})", values),
-        fares=[radar_fare(app, fare) for fare in fares],
+        fares=[radar_fare(app, fare) for fare in _scored(app, fares)],
         one_way_pairs=pairs,
         open_jaws=open_jaws,
         progress=jobs.progress(app.db, live_search.tag_of(wanted)),
         google_paused_until=_google_paused_until(app),
     )
+
+
+def _scored(app: App, fares: list[Fare]) -> list[Fare]:
+    return [
+        replace(fare, expected=score.expected, z=score.z)
+        for fare, score in zip(fares, app.scorer.score_quotes(fares), strict=True)
+    ]
 
 
 def _sides(app: App, wanted: requests.FareFilter) -> Sides:
@@ -99,10 +125,11 @@ def _cheapest_per_row(sides: Sides, wanted: requests.FareFilter) -> tuple[str, l
     """The query of the cheapest fitting fare per listed row, with its bound values."""
     conditions = _conditions(sides, wanted)
     where = " AND ".join(clause for clause, _ in conditions)
+    listing = LISTINGS[wanted.per]
     query = (
         f"SELECT {Fare.columns()} FROM (SELECT {Fare.columns()}, ROW_NUMBER() OVER "
-        f"(PARTITION BY {ONE_ROW_PER[wanted.per]} ORDER BY price) AS price_rank "
-        f"FROM fare WHERE {where}) WHERE price_rank = 1"
+        f"(PARTITION BY {listing.one_row_per} ORDER BY {listing.first_in_row}) AS place "
+        f"FROM {listing.fares} WHERE {where}) WHERE place = 1"
     )
     return query, [value for _, bound in conditions for value in bound]
 

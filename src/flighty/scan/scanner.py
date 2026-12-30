@@ -237,6 +237,7 @@ class Scanner:
         if findings is not None:
             intake.absorb(app, findings)
             store_unconfirmed(app, findings.quotes)
+            flight_log.record(app.db, findings.quotes, now(), most=None)
             jobs.enqueue_confirmations(app.db, findings.quotes, job.request.max_stops, job.tag)
         jobs.finish_job(app.db, job.id, findings is not None)
         app.events.publish("job", {"tag": job.tag})
@@ -392,7 +393,8 @@ class Scanner:
         search = jobs.FinishedSearch(job.tag, job.request, findings.quotes)
         for record in SEARCH_RECORDERS:
             record(app.db, search)
-        flight_log.record(app.db, findings.flights, now())
+        kept = None if _is_requested(job.tag) else flight_log.FLIGHTS_KEPT_PER_SEARCH
+        flight_log.record(app.db, findings.flights, now(), most=kept)
         fallen = bookings.record(app.db, job.tag, findings.flights)
         if fallen:
             app.alerter.announce_cheaper_booking(fallen)
@@ -421,8 +423,12 @@ class Scanner:
         findings = self._prober.run(probe)
         if findings is not None:
             intake.absorb(app, findings)
-            ingest_hidden(app, findings.hidden)
+            if _is_requested(job.tag):
+                flight_log.record(app.db, findings.quotes, now(), most=None)
+            else:
+                ingest_hidden(app, findings.hidden)
         jobs.finish_job(app.db, job.id, findings is not None)
+        app.events.publish("job", {"tag": job.tag})
 
 
 def lane_health(lane: str, quiet_s: float) -> LaneHealth:
@@ -441,6 +447,10 @@ def _outcome(step: Step) -> str:
 def _starts_abroad(tag: str) -> bool:
     is_split_part = tag.startswith(split.SPLIT_TAG)
     return is_split_part or hidden_trips.is_return_leg(tag) or way_back.is_way_back(tag)
+
+
+def _is_requested(tag: str) -> bool:
+    return tag.startswith(jobs.REQUESTED_TAG_PREFIX)
 
 
 def _purpose(tag: str) -> str:

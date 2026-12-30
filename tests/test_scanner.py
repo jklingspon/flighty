@@ -632,6 +632,20 @@ def test_a_queued_hidden_city_lookup_stores_the_fares_and_hidden_fares_it_finds(
     assert job_states(app) == {f"skiplag:SAN-SEA:{DEPART}": "done"}
 
 
+def test_a_requested_day_keeps_every_flight_and_leaves_the_hidden_city_board_alone(app, skiplagged):
+    ticketed = HiddenCityQuote("SAN", "SEA", "PDX", DEPART, 60.0, 100.0, "AS", "")
+    flights = [
+        replace(quote(price, "SEA", source="skiplagged"), flight_numbers=f"AS{price:.0f}")
+        for price in range(100, 120)
+    ]
+    skiplagged.outcome = Findings(flights, [ticketed])
+    jobs.enqueue_day_listings(app.db, [("SAN", "SEA")], DEPART, "search:1")
+    assert Scanner(app).skiplagged_step()
+    assert app.db.scalar("SELECT COUNT(*) FROM flight") == len(flights)
+    assert app.db.scalar("SELECT COUNT(*) FROM skiplag") == 0
+    assert job_states(app) == {"search:1": "done"}
+
+
 def test_a_hidden_city_lookup_that_fails_waits_for_a_later_attempt(app, skiplagged):
     skiplagged.outcome = TIMED_OUT
     jobs.enqueue_skiplagged(app.db, "SAN", "SEA", DEPART)

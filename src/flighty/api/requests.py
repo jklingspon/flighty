@@ -75,7 +75,7 @@ class FareFilter(BaseModel):
     max_stops: OptionalCount = None
     max_hours: OptionalCount = None
     weekdays: Weekdays = ""
-    per: Literal["date", "destination"] = "date"
+    per: Literal["date", "destination", "flight"] = "date"
 
 
 class RouteSweep(BaseModel):

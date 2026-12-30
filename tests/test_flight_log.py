@@ -7,10 +7,15 @@ SECOND_LOOK = now()
 FIRST_LOOK = SECOND_LOOK - 3600
 
 
-def flight(price: float, numbers: str = "AS1180") -> Quote:
+def flight(price: float, numbers: str = "AS1180", source: str = "google") -> Quote:
     return Quote(
-        "SAN", "SEA", "2099-03-08", "", price, 0, "AS", 180, "", "google", flight_numbers=numbers
+        "SAN", "SEA", "2099-03-08", "", price, 0, "AS", 180, "", source, flight_numbers=numbers
     )
+
+
+def stored_prices(app) -> list[tuple[str, float]]:
+    rows = app.db.query("SELECT source, last_price FROM flight")
+    return [(row["source"], row["last_price"]) for row in rows]
 
 
 def tracked_prices(app) -> dict[str, float]:
@@ -56,6 +61,18 @@ def test_departed_flights_are_forgotten_with_their_prices(app):
     flight_log.forget_departed(app.db)
     assert app.db.scalar("SELECT COUNT(*) FROM flight") == 0
     assert app.db.scalar("SELECT COUNT(*) FROM flight_price") == 0
+
+
+def test_a_price_from_google_replaces_that_of_another_source_for_good(app):
+    flight_log.record(app.db, [flight(120.0, source="kiwi")], FIRST_LOOK)
+    assert stored_prices(app) == [("kiwi", 120.0)]
+    assert flight_log.route_flights(app.db, "SAN", "SEA", limit=5) == []
+    flight_log.record(app.db, [flight(150.0)], SECOND_LOOK)
+    flight_log.record(app.db, [flight(90.0, source="kiwi")], SECOND_LOOK)
+    assert stored_prices(app) == [("google", 150.0)]
+    seen = tracked(app)
+    assert (seen.first_price, seen.first_seen, seen.low_price) == (150.0, SECOND_LOOK, 150.0)
+    assert flight_log.price_points(app.db, seen.id) == [(SECOND_LOOK, 150.0)]
 
 
 def test_flights_without_numbers_are_not_tracked(app):

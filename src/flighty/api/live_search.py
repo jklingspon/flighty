@@ -23,9 +23,9 @@ from flighty.scan import hunts, jobs
 from flighty.scan.hunts import Cell
 from flighty.trip import KIND_SQL, ONE_WAY, ROUND_TRIP
 
-SEARCH_TAG = "search:"
 MOST_AREA_SEARCHES = 30
 MOST_DATE_SEARCHES = 20
+MOST_ROUTES_LISTED = 4
 RECHECKED_PER_LEG = 4
 DAYS_PER_AREA_SEARCH = 30
 CODES_PER_AREA = 15
@@ -58,7 +58,7 @@ class Leg:
 
 def tag_of(wanted: requests.FareFilter) -> str:
     asked = wanted.model_dump_json(exclude={"per"})
-    return f"{SEARCH_TAG}{zlib.crc32(asked.encode()):08x}"
+    return f"{jobs.REQUESTED_TAG_PREFIX}{zlib.crc32(asked.encode()):08x}"
 
 
 def enqueue(app: App, wanted: requests.FareFilter) -> int:
@@ -75,12 +75,14 @@ def enqueue(app: App, wanted: requests.FareFilter) -> int:
     areas = _area_searches(app, trip, _areas(app, origins), _areas(app, destinations), period)
     outdated = _outdated_favourites(app, trip, period)
     dates = _date_searches(app, trip, period)
+    listed_routes = _routes_listed(app, trip) if is_one_day(period) else []
     with app.db.transaction():
-        jobs.drop_queued(app.db, SEARCH_TAG)
+        jobs.drop_queued(app.db, jobs.REQUESTED_TAG_PREFIX)
         jobs.enqueue_area_searches(app.db, areas, tag)
+        jobs.enqueue_day_listings(app.db, listed_routes, period[0].isoformat(), tag)
         jobs.enqueue_searches(app.db, outdated, jobs.CONFIRM_PRIORITY, tag)
         jobs.enqueue_searches(app.db, dates, jobs.REQUESTED_PRIORITY, tag)
-    return len(areas) + len(outdated) + len(dates)
+    return len(areas) + len(listed_routes) + len(outdated) + len(dates)
 
 
 def _as_rule(
@@ -133,7 +135,11 @@ def _area_searches(
         for origin, destination in product(origins, destinations)
         for leg in _legs(trip, origin, destination, (first, last))
     ]
-    overview = [leg.search(leg.period, trip.max_stops) for leg in legs]
+    overview = [
+        leg.search(leg.period, most_stops)
+        for leg in legs
+        for most_stops in _stop_limits(leg.period, trip.max_stops)
+    ]
     by_city = [
         leg.search(leg.period, trip.max_stops, per_city=True)
         for leg in legs
@@ -146,6 +152,23 @@ def _area_searches(
         for part in _parts(leg.period, parts_per_leg)
     ]
     return list(dict.fromkeys(overview + by_city + in_parts))[:MOST_AREA_SEARCHES]
+
+
+def is_one_day(period: Period) -> bool:
+    return period[0] == period[1]
+
+
+def _stop_limits(period: Period, most_stops: int) -> list[int]:
+    """Kiwi answers with 15 trips, so one day is also asked for its flights with fewer stops."""
+    return [*range(most_stops, -1, -1)] if is_one_day(period) else [most_stops]
+
+
+def _routes_listed(app: App, trip: WatchRule) -> list[tuple[str, str]]:
+    """The largest airports of both sides, paired with the most important routes first."""
+    origins = main_for_one_search(app.db, trip.origins)
+    destinations = main_for_one_search(app.db, trip.destinations)
+    by_rank = sorted(product(range(len(origins)), range(len(destinations))), key=sum)
+    return [(origins[start], destinations[end]) for start, end in by_rank[:MOST_ROUTES_LISTED]]
 
 
 def _legs(trip: WatchRule, origin: str, destination: str, period: Period) -> list[Leg]:

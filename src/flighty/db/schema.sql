@@ -446,6 +446,7 @@ CREATE TABLE IF NOT EXISTS flight (
     last_price REAL NOT NULL,
     last_seen INTEGER NOT NULL,
     low_price REAL NOT NULL,
+    source TEXT NOT NULL DEFAULT 'google',
     UNIQUE (origin, destination, depart_date, return_date, flight_numbers, cabin)
 );
 
