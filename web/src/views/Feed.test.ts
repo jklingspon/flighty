@@ -256,12 +256,14 @@ describe('side panes', () => {
     await screen.findByText('Japan in spring');
     const watched = textOf(pane('watched trips'));
     expect(watched).toContain('42 date pairs searched, ceiling $700');
-    expect(watched).toContain('$640 LAX > NRT Sat 03/07/26 to Sat 03/14/26 NH 105, leaves 11:15am');
+    expect(watched).toContain(
+      '$640 LAX > NRT Sat 03/07/26 to Sat 03/14/26 NH 105, leaves 11:15am PST',
+    );
     expect(watched).toContain(
       '$560 as separate tickets via HNL, $80 under the through fare of $640',
     );
     expect(watched).toContain(
-      'LAX > HNL $200 Sat 03/07/26 (HA 3, leaves 9:00am), then HNL > NRT $360 Sun 03/08/26.',
+      'LAX > HNL $200 Sat 03/07/26 (HA 3, leaves 9:00am PST), then HNL > NRT $360 Sun 03/08/26.',
     );
     expect(watched).toContain('round trip, 7n, econ, Alaska');
     expect(watched).not.toContain('No matches yet.');
@@ -298,7 +300,9 @@ describe('side panes', () => {
     const hiddenCity = pane('hidden-city');
     expect(textOf(hiddenCity)).toContain('$170 LAX > DEN Denver and back');
     expect(textOf(hiddenCity)).toContain('$120 under the $290 round trip.');
-    expect(textOf(hiddenCity)).toContain('Back $81 DEN > LAX on Frontier, F9 501, leaves 6:40pm.');
+    expect(textOf(hiddenCity)).toContain(
+      'Back $81 DEN > LAX on Frontier, F9 501, leaves 6:40pm MST.',
+    );
     expect(textOf(hiddenCity)).toContain('$95 LAX > DEN Denver one way, Fri 04/10/26');
     const listings = within(hiddenCity).getAllByRole('link');
     expect(listings[0].getAttribute('href')).toBe(

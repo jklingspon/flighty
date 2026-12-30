@@ -56,7 +56,7 @@ describe('BestNowPanel', () => {
     expect(texts[COLUMN.group]).toBe('Pacific Northwest');
     expect(texts[COLUMN.boughtAs]).toBe('round trip 7 nights');
     expect(texts[COLUMN.flights]).toBe(
-      'LAX > SEA Sat 03/07/26 8:30am AS 331 SEA > LAX Sat 03/14/26 5:05pm AS 331',
+      'LAX > SEA Sat 03/07/26 8:30am PST AS 331 SEA > LAX Sat 03/14/26 5:05pm PST AS 331',
     );
     expect(texts[COLUMN.total]).toBe('$200');
     expect(links(row)).toEqual([{ text: 'both flights', href: 'https://example.test/both' }]);

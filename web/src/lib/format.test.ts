@@ -226,38 +226,48 @@ describe('layovers', () => {
 
 describe('departureSummary', () => {
   it('gives the flight numbers, then the local departure time', () => {
-    expect(departureSummary({ flight_numbers: 'NH 105', t_depart: '11:15' })).toBe(
-      'NH 105, leaves 11:15am',
-    );
+    const flight = { flight_numbers: 'NH 105', t_depart: '11:15', zone: 'JST' };
+    expect(departureSummary(flight)).toBe('NH 105, leaves 11:15am JST');
   });
 
   it('gives only the part that is known', () => {
-    expect(departureSummary({ flight_numbers: '', t_depart: '18:40' })).toBe('leaves 6:40pm');
-    expect(departureSummary({ flight_numbers: 'HA 3', t_depart: '' })).toBe('HA 3');
-    expect(departureSummary({ flight_numbers: '', t_depart: '' })).toBe('');
+    expect(departureSummary({ flight_numbers: '', t_depart: '18:40', zone: '' })).toBe(
+      'leaves 6:40pm',
+    );
+    expect(departureSummary({ flight_numbers: 'HA 3', t_depart: '', zone: 'HST' })).toBe('HA 3');
+    expect(departureSummary({ flight_numbers: '', t_depart: '', zone: 'HST' })).toBe('');
   });
 });
 
 describe('flightSummary', () => {
+  const UNKNOWN_FLIGHT = {
+    flight_numbers: '',
+    t_depart: '',
+    zone: 'PST',
+    stops: null,
+    duration_min: null,
+    via: '',
+  };
+
   it('lists every known detail in order', () => {
     const flight = {
       flight_numbers: 'AS 331',
       t_depart: '06:15',
+      zone: 'PST',
       stops: 1,
       duration_min: 245,
       via: 'PDX:50',
     };
-    expect(flightSummary(flight)).toBe('AS 331, leaves 6:15am, 1 stop, 4h 05m, via PDX 0h 50m');
+    expect(flightSummary(flight)).toBe('AS 331, leaves 6:15am PST, 1 stop, 4h 05m, via PDX 0h 50m');
   });
 
   it('keeps nonstop, which is a count of zero', () => {
-    const flight = { flight_numbers: '', t_depart: '', stops: 0, duration_min: 150, via: '' };
+    const flight = { ...UNKNOWN_FLIGHT, stops: 0, duration_min: 150 };
     expect(flightSummary(flight)).toBe('nonstop, 2h 30m');
   });
 
   it('is empty when nothing is known', () => {
-    const flight = { flight_numbers: '', t_depart: '', stops: null, duration_min: null, via: '' };
-    expect(flightSummary(flight)).toBe('');
+    expect(flightSummary(UNKNOWN_FLIGHT)).toBe('');
   });
 });
 

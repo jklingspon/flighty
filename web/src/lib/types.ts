@@ -5,6 +5,7 @@ export type FlightDetails = {
   duration_min: number | null;
   via: string;
   t_depart: string;
+  zone: string;
   flight_numbers: string;
 };
 
@@ -136,6 +137,7 @@ type HuntCell = {
   origin: string;
   destination: string;
   t_depart: string;
+  zone: string;
   flight_numbers: string;
   link: string;
 };
@@ -147,6 +149,7 @@ export type SplitPart = {
   part_depart: string;
   part_return: string;
   t_depart: string;
+  zone: string;
   flight_numbers: string;
 };
 
@@ -172,6 +175,7 @@ export type TripLeg = {
   destination: string;
   date: string;
   t_depart: string;
+  zone: string;
   flight_numbers: string;
   link: string;
   price?: number;
@@ -218,6 +222,7 @@ type HiddenCityTrip = HiddenCityFare & {
   back_destination: string;
   back_airline: string;
   back_t_depart: string;
+  back_zone: string;
   back_flight_numbers: string;
 };
 

@@ -3,7 +3,7 @@
 A hub detour joins a round trip to a far-side hub with a separate round trip onward.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from operator import attrgetter
 
 from flighty.alerts.rules import WatchRule
@@ -13,6 +13,7 @@ from flighty.config import Settings
 from flighty.db import Database, named, upsert_into
 from flighty.db.rows import SplitPart
 from flighty.geo import AirportIndex
+from flighty.geo.zones import departure_zone
 from flighty.providers import SearchRequest, cheapest
 from flighty.scan import jobs
 from flighty.scan.jobs import FinishedSearch
@@ -69,6 +70,7 @@ class PricedPart(SplitPart):
     """A priced part beside the through fare of its date pair."""
 
     through_price: float
+    zone: str = ""
 
 
 @dataclass(frozen=True)
@@ -159,7 +161,7 @@ def _plan(parts: list[PricedPart]) -> SplitPlan:
         total=total,
         through_price=first.through_price,
         saving=first.through_price - total,
-        parts=parts,
+        parts=[replace(part, zone=departure_zone(part.origin, part.part_depart)) for part in parts],
     )
 
 

@@ -7,6 +7,7 @@ from flighty.api.decoration import shown
 from flighty.app import App
 from flighty.clock import today
 from flighty.db.rows import Skiplag
+from flighty.geo.zones import departure_zone
 from flighty.providers.google import airline_name
 from flighty.scan import hidden_trips
 from flighty.scan.hidden_trips import HiddenCityTrip
@@ -62,6 +63,7 @@ def _trip(app: App, trip: HiddenCityTrip) -> schemas.HiddenCityTrip:
         _hidden_city(app, trip),
         return_date=trip.return_date,
         back_airline=airline_name(trip.back_carrier),
+        back_zone=departure_zone(trip.back_origin, trip.return_date),
     )
 
 

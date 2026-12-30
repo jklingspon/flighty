@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from flighty.api import schemas
 from flighty.app import App
 from flighty.bags import carry_on_fee
+from flighty.geo.zones import departure_zone
 from flighty.links import booking_link
 from flighty.providers.google import airline_name
 from flighty.trip import Trip
@@ -29,6 +30,7 @@ def ticket(trip: Trip, carrier: str | None = None, stored_link: str = "") -> sch
         nights=trip.nights,
         link=booking_link(stored_link, trip),
         bag_fee=carry_on_fee(carrier, trip.return_date),
+        zone=departure_zone(trip.origin, trip.depart_date),
     )
 
 

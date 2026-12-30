@@ -9,6 +9,7 @@ from flighty.app import App
 from flighty.bags import carry_on_fee
 from flighty.clock import nights_between
 from flighty.db.rows import Fare, WayBack
+from flighty.geo.zones import departure_zone
 from flighty.links import booking_link
 from flighty.providers.google import airline_name
 from flighty.scan import way_back
@@ -101,6 +102,7 @@ def _leg(
         destination=one_way.destination,
         date=one_way.depart_date,
         t_depart=t_depart,
+        zone=departure_zone(one_way.origin, one_way.depart_date),
         flight_numbers=flight_numbers,
         link=booking_link(stored_link, one_way),
     )

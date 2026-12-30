@@ -5,7 +5,7 @@
   import { get } from '../../lib/api';
   import {
     age,
-    clockLabel,
+    departureClock,
     nightsLabel,
     percent,
     routeLabel,
@@ -46,7 +46,7 @@
     {routeLabel(flight.origin, flight.destination)}
     <span class="dim">{weekday(flight.date)}</span>
     {shortDate(flight.date)}
-    {clockLabel(flight.t_depart)}
+    {departureClock(flight)}
     <span class="dim numbers">{flight.flight_numbers}</span>
   </div>
 {/snippet}

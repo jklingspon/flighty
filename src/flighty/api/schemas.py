@@ -26,6 +26,7 @@ class Ticket(BaseModel):
     nights: int | None
     link: str
     bag_fee: int
+    zone: str
 
 
 class DestinationPlace(BaseModel):
@@ -203,6 +204,7 @@ class TripLeg(BaseModel):
     destination: str
     date: str
     t_depart: str
+    zone: str
     flight_numbers: str
     link: str
     price: float | None = None
@@ -274,6 +276,7 @@ class HiddenCityTrip(HiddenCityFare):
     back_carrier: str | None
     back_airline: str
     back_t_depart: str
+    back_zone: str
     back_flight_numbers: str
 
 

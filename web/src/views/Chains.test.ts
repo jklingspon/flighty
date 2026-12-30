@@ -123,7 +123,7 @@ describe('Chains', () => {
       'SEA > YVR',
       'Thu 06/04/26',
       'Alaska',
-      'AS 331, leaves 8:30am, nonstop, 2h 30m',
+      'AS 331, leaves 8:30am PST, nonstop, 2h 30m',
       '$96',
       'book',
     ]);

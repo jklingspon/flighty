@@ -7,7 +7,8 @@ const SECONDS_PER_HOUR = 3600;
 const MINUTES_PER_HOUR = 60;
 const MISSING = '-';
 
-type Departure = Pick<FlightDetails, 't_depart' | 'flight_numbers'>;
+type Clock = Pick<FlightDetails, 't_depart' | 'zone'>;
+type Departure = Clock & Pick<FlightDetails, 'flight_numbers'>;
 
 const TRIP_KIND_NAMES: Record<TripKind, string> = { rt: 'round trip', ow: 'one way' };
 
@@ -103,6 +104,10 @@ export function clockLabel(t_local: string): string {
   return `${hour % 12 || 12}:${twoDigits(minute)}${half}`;
 }
 
+export function departureClock({ t_depart, zone }: Clock): string {
+  return t_depart && [clockLabel(t_depart), zone].filter(Boolean).join(' ');
+}
+
 function flightDuration(minutes: number | null): string {
   if (!minutes) return '';
   return `${Math.floor(minutes / MINUTES_PER_HOUR)}h ${twoDigits(minutes % MINUTES_PER_HOUR)}m`;
@@ -112,6 +117,7 @@ export function clockAt(t_unix: number): string {
   return new Date(t_unix * 1000).toLocaleTimeString('en-US', {
     hour: 'numeric',
     minute: '2-digit',
+    timeZoneName: 'short',
   });
 }
 
@@ -131,7 +137,7 @@ export function layovers(via: string): string {
 }
 
 export function departureSummary(flight: Departure): string {
-  const leaves = flight.t_depart ? `leaves ${clockLabel(flight.t_depart)}` : '';
+  const leaves = flight.t_depart ? `leaves ${departureClock(flight)}` : '';
   return [flight.flight_numbers, leaves].filter(Boolean).join(', ');
 }
 

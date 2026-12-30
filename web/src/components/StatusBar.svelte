@@ -20,7 +20,10 @@
   function refresh(): Promise<boolean> {
     return loading.run(async () => {
       overview = await get<Overview>('overview');
-      t_refreshed = new Date().toLocaleTimeString('en-US', { hour12: false });
+      t_refreshed = new Date().toLocaleTimeString('en-US', {
+        hour12: false,
+        timeZoneName: 'short',
+      });
     });
   }
 

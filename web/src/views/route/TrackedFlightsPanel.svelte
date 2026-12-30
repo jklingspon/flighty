@@ -2,7 +2,7 @@
   import ExternalLink from '../../components/ExternalLink.svelte';
   import HeaderRow from '../../components/HeaderRow.svelte';
   import Panel from '../../components/Panel.svelte';
-  import { age, clockLabel, dateRange, flightSummary, usd } from '../../lib/format';
+  import { age, departureClock, dateRange, flightSummary, usd } from '../../lib/format';
   import type { TrackedFlight } from '../../lib/types';
 
   const COLUMNS = [
@@ -51,7 +51,7 @@
         <tr>
           <td>{flight.flight_numbers}</td>
           <td>{dateRange(flight)}</td>
-          <td>{clockLabel(flight.t_depart)}</td>
+          <td>{departureClock(flight)}</td>
           <td>{flight.airline}</td>
           <td class="dim flight">{routing(flight)}</td>
           <td class="num dim">{age(flight.first_seen)}</td>

@@ -12,6 +12,7 @@ from flighty.chain.solver import HOME, Itinerary, Leg, Stay, solve_chain
 from flighty.db import placeholders
 from flighty.db.rows import Fare
 from flighty.geo.groups import resolve_spec
+from flighty.geo.zones import departure_zone
 from flighty.links import booking_link
 from flighty.providers import SearchRequest
 from flighty.providers.google import airline_name
@@ -67,6 +68,7 @@ class PlannedLeg:
     duration_min: int | None
     via: str
     t_depart: str
+    zone: str
     flight_numbers: str
     link: str
 
@@ -215,6 +217,7 @@ def _planned_leg(fare: Fare) -> PlannedLeg:
         duration_min=fare.duration_min,
         via=fare.via,
         t_depart=fare.t_depart,
+        zone=departure_zone(fare.origin, fare.depart_date),
         flight_numbers=fare.flight_numbers,
         link=booking_link(fare.link, one_way),
     )

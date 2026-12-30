@@ -18,6 +18,7 @@
   function returnFlight(trip: Trip): string {
     const departure = departureSummary({
       t_depart: trip.back_t_depart,
+      zone: trip.back_zone,
       flight_numbers: trip.back_flight_numbers,
     });
     return departure ? `${trip.back_airline}, ${departure}` : trip.back_airline;

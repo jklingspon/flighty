@@ -36,6 +36,7 @@ const FLIGHT = {
   duration_min: 150,
   via: '',
   t_depart: '08:30',
+  zone: 'PST',
   flight_numbers: 'AS 331',
 };
 
@@ -104,6 +105,7 @@ export function tripLeg(overrides: Partial<TripLeg> = {}): TripLeg {
     destination: 'SEA',
     date: '2026-03-07',
     t_depart: '08:30',
+    zone: 'PST',
     flight_numbers: 'AS 331',
     link: 'https://example.test/out',
     ...overrides,
@@ -181,6 +183,7 @@ export function huntCell(overrides: Partial<HuntCell> = {}): HuntCell {
     origin: 'LAX',
     destination: 'NRT',
     t_depart: '11:15',
+    zone: 'PST',
     flight_numbers: 'NH 105',
     link: 'https://example.test/cell',
     ...overrides,
@@ -195,6 +198,7 @@ export function splitPart(overrides: Partial<SplitPart> = {}): SplitPart {
     part_depart: '2026-03-07',
     part_return: '',
     t_depart: '09:00',
+    zone: 'PST',
     flight_numbers: 'HA 3',
     ...overrides,
   };
@@ -250,6 +254,7 @@ export function hiddenCityTrip(overrides: Partial<HiddenCityTrip> = {}): HiddenC
     back_destination: 'LAX',
     back_airline: 'Frontier',
     back_t_depart: '18:40',
+    back_zone: 'MST',
     back_flight_numbers: 'F9 501',
     ...overrides,
   };

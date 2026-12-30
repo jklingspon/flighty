@@ -30,7 +30,8 @@ from typescript_types import TypeScriptTypes
 
 TYPES = TypeScriptTypes(Path(__file__).parent.parent / "web" / "src" / "lib" / "types.ts")
 PLACE_DETAILS = {"country", "continent", "lat", "lon"}
-TICKET = {"airline", "nights", "bag_fee"}
+HUNT_TICKET = {"airline", "nights", "bag_fee"}
+TICKET = {*HUNT_TICKET, "zone"}
 SPLIT_PART_KEY = {"rule_id", "depart_date", "return_date", "plan", "part"}
 CONTRACT = [
     (
@@ -63,7 +64,11 @@ CONTRACT = [
         "WatchedTrip",
         {"rule_id", "max_price", "carrier", "alerted_price", *PLACE_DETAILS},
     ),
-    (schemas.HuntCell, "HuntCell", {"rule_id", "searched_at", "city", *TICKET, *PLACE_DETAILS}),
+    (
+        schemas.HuntCell,
+        "HuntCell",
+        {"rule_id", "searched_at", "city", *HUNT_TICKET, *PLACE_DETAILS},
+    ),
     (SplitPlan, "SplitPlan", {"depart_date", "return_date"}),
     (PricedPart, "SplitPart", {"searched_at", "through_price", *SPLIT_PART_KEY}),
     (schemas.Hunt, "Hunt", set()),

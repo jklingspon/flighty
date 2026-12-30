@@ -60,6 +60,7 @@ def test_a_round_trip_is_one_ticket_with_both_directions(app, client):
         "destination": "NRT",
         "date": DEPART,
         "t_depart": "08:15",
+        "zone": "PST",
         "flight_numbers": "NK1",
         "link": search_link(Trip("SAN", "NRT", DEPART)),
     }
@@ -68,6 +69,7 @@ def test_a_round_trip_is_one_ticket_with_both_directions(app, client):
         "destination": "SAN",
         "date": BACK,
         "t_depart": "",
+        "zone": "JST",
         "flight_numbers": "",
         "link": search_link(Trip("NRT", "SAN", BACK)),
     }
