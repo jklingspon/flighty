@@ -1,11 +1,15 @@
+from dataclasses import replace
 from datetime import date, timedelta
+from itertools import pairwise
 
 import pytest
 
 from api_client import api_client
-from flighty.api import fare_search
+from flighty.api import fare_search, live_search
 from flighty.clock import now
-from stored import queued_searches, store_fare, store_row
+from flighty.providers import AreaRequest, SearchRequest
+from flighty.scan import jobs
+from stored import queued_areas, queued_searches, store_fare, store_row
 
 FRIDAY = "2099-03-06"
 SATURDAY = "2099-03-07"
@@ -108,7 +112,8 @@ def test_a_live_search_prices_dates_that_fit_the_filter(app, client):
     }
     queued = client.post("/api/fares/search", json=wanted).json()["queued"]
     searches = queued_searches(app)
-    assert queued == len(searches) > 0
+    assert queued == len(searches) + len(queued_areas(app))
+    assert searches
     assert client.get("/api/fares", params=wanted).json()["progress"]["queued"] == queued
     assert client.post("/api/fares/search", json=wanted).json()["queued"] == 0
     for search in searches:
@@ -122,7 +127,112 @@ def test_a_live_search_prices_dates_that_fit_the_filter(app, client):
 def test_a_live_search_skips_dates_that_were_priced_today(app, client):
     wanted = {"destinations": "NRT", "trip": "ow", "depart_from": SOON, "depart_to": SOON}
     store_fare(app, depart_date=SOON, last_seen=now())
+    client.post("/api/fares/search", json=wanted)
+    assert queued_searches(app) == []
+
+
+def test_a_live_search_first_checks_the_cheapest_old_prices_again(app, client):
+    store_fare(app, depart_date=SOON, price=300, last_seen=1)
+    store_fare(app, origin="LAX", depart_date=SOON, price=310, last_seen=now())
+    client.post("/api/fares/search", json={"destinations": "NRT", "trip": "ow"})
+    first = jobs.next_search_job(app.db)
+    assert first.priority == jobs.CONFIRM_PRIORITY
+    assert first.request == SearchRequest(("SAN",), ("NRT",), SOON, "", 2)
+    checks = "SELECT COUNT(*) FROM job WHERE priority = ?"
+    assert app.db.scalar(checks, (jobs.CONFIRM_PRIORITY,)) == 1
+
+
+def test_a_live_search_first_asks_for_whole_areas_and_the_whole_period(app, client):
+    wanted = {
+        "origins": "France",
+        "destinations": "SoCal",
+        "trip": "ow",
+        "depart_from": SOON,
+        "depart_to": LATER,
+    }
+    client.post("/api/fares/search", json=wanted)
+    whole_period, by_city, *parts = queued_areas(app)
+    assert whole_period == AreaRequest("FR", "LAX,SAN", SOON, LATER, per_city=False)
+    assert by_city == replace(whole_period, per_city=True)
+    assert (parts[0].first_date, parts[-1].last_date) == (SOON, LATER)
+    for part, following in pairwise(parts):
+        gap = date.fromisoformat(following.first_date) - date.fromisoformat(part.last_date)
+        assert gap.days == 1
+
+
+def test_a_live_search_for_either_kind_of_trip_asks_for_both(app, client):
+    client.post("/api/fares/search", json={"destinations": "NRT", "trip": "any", "min_nights": 7})
+    assert {area.nights for area in queued_areas(app)} == {None, (7, 365)}
+
+
+def test_a_round_trip_is_also_searched_as_two_one_ways(app, client):
+    wanted = {"destinations": "NRT", "depart_from": SOON, "depart_to": SOON, "min_nights": 7}
+    client.post("/api/fares/search", json=wanted | {"max_nights": 10})
+    searched = {(area.origin, area.area, area.nights) for area in queued_areas(app)}
+    assert searched == {
+        ("LAX,SAN", "NRT", (7, 10)),
+        ("LAX,SAN", "NRT", None),
+        ("NRT", "LAX,SAN", None),
+    }
+    (way_back,) = {area for area in queued_areas(app) if area.origin == "NRT" and not area.per_city}
+    a_week_later = date.fromisoformat(SOON) + timedelta(days=7)
+    assert way_back.first_date == a_week_later.isoformat()
+
+
+def one_way_pairs(client, **wanted) -> list[tuple[float, int]]:
+    found = client.get("/api/fares", params={"destinations": "Japan", **wanted}).json()
+    return [(pair["price"], pair["nights"]) for pair in found["one_way_pairs"]]
+
+
+def test_two_one_ways_out_of_the_same_city_make_a_round_trip(app, client):
+    store_fare(app, depart_date=FRIDAY, price=200)
+    store_fare(app, origin="NRT", destination="LAX", depart_date=BACK, price=250)
+    store_fare(app, origin="NRT", destination="LAX", depart_date="2099-03-20", price=240)
+    store_fare(app, origin="KIX", destination="LAX", depart_date=BACK, price=100)
+    assert one_way_pairs(client) == [(440, 14), (450, 10)]
+    assert one_way_pairs(client, max_nights=12) == [(450, 10)]
+    assert one_way_pairs(client, min_nights=12) == [(440, 14)]
+    assert one_way_pairs(client, max_price=445) == [(440, 14)]
+    assert one_way_pairs(client, trip="ow") == []
+
+
+def test_the_way_back_is_the_cheapest_of_its_date(app, client):
+    store_fare(app, depart_date=FRIDAY, price=200)
+    store_fare(app, origin="NRT", destination="LAX", depart_date=BACK, price=250)
+    store_fare(app, origin="NRT", destination="SAN", depart_date=BACK, price=230)
+    assert one_way_pairs(client) == [(430, 10)]
+
+
+def test_a_live_search_can_leave_today(app, client):
+    today = date.today().isoformat()
+    wanted = {"destinations": "NRT", "trip": "ow", "depart_from": "2020-01-01", "depart_to": today}
+    client.post("/api/fares/search", json=wanted)
+    assert {search.depart_date for search in queued_searches(app)} == {today}
+
+
+def test_an_area_search_starts_on_the_day_it_is_in_utc(app, client, monkeypatch):
+    tomorrow = date.today() + timedelta(days=1)
+    monkeypatch.setattr(live_search, "today_in_utc", lambda: tomorrow)
+    client.post("/api/fares/search", json={"destinations": "NRT", "trip": "ow"})
+    assert min(area.first_date for area in queued_areas(app)) == tomorrow.isoformat()
+
+
+def test_a_period_in_the_past_has_nothing_to_search(client):
+    wanted = {"destinations": "NRT", "depart_to": "2020-01-01"}
     assert client.post("/api/fares/search", json=wanted).json()["queued"] == 0
+
+
+def test_a_new_live_search_replaces_the_one_still_waiting(app, client):
+    client.post("/api/fares/search", json={"destinations": "NRT", "trip": "ow"})
+    client.post("/api/fares/search", json={"destinations": "CDG", "trip": "ow"})
+    assert {search.destinations for search in queued_searches(app)} == {("CDG",)}
+    assert {area.area for area in queued_areas(app)} == {"CDG"}
+
+
+def test_the_search_says_until_when_google_is_paused(app, client):
+    assert client.get("/api/fares").json()["google_paused_until"] == 0
+    app.throttles["google"].record_block()
+    assert client.get("/api/fares").json()["google_paused_until"] > now()
 
 
 def test_a_live_search_keeps_to_the_chosen_weekdays(app, client):

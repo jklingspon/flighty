@@ -3,7 +3,7 @@
   import Panel from '../../components/Panel.svelte';
   import { isoDaysFromNow } from '../../lib/dates';
   import { toggleWeekday, WEEKDAYS, type FareFilter } from '../../lib/fareFilter';
-  import { tripKindName } from '../../lib/format';
+  import { clockAt, tripKindName } from '../../lib/format';
 
   const PERIODS = [
     { label: '1 month', days: 30 },
@@ -20,6 +20,7 @@
     filter = $bindable(),
     groupNames,
     searching,
+    googlePausedUntil,
     message,
     failure,
     onapply,
@@ -29,12 +30,19 @@
     filter: FareFilter;
     groupNames: string[];
     searching: number;
+    googlePausedUntil: number;
     message: string;
     failure: string;
     onapply: () => void;
     onclear: () => void;
     onsearch: () => void;
   } = $props();
+
+  const status = $derived.by(() => {
+    if (!searching) return message;
+    if (!googlePausedUntil) return `${searching} live searches under way`;
+    return `${searching} searches left, Google is paused until ${clockAt(googlePausedUntil)}`;
+  });
 
   function isPeriod(days: number): boolean {
     return !filter.depart_from && filter.depart_to === isoDaysFromNow(days);
@@ -60,13 +68,13 @@
 <Panel title="search" note="every stored fare, by place, date, length and price" error={failure}>
   {#snippet actions()}
     <span class="notice" role="status">
-      {searching ? `${searching} live searches under way` : message}
+      {status}
     </span>
     <button onclick={onclear}>clear</button>
     <button
       class="active"
       disabled={!filter.destinations.trim()}
-      title="price the dates that have no recent fare, which needs a destination"
+      title="ask Kiwi and Google for these places and dates now, which needs a destination"
       onclick={onsearch}
     >
       search live

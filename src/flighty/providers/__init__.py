@@ -110,11 +110,12 @@ class AreaRequest:
     max_stops: int = 2
     cabin: str = ECONOMY
     area_name: str = ""
+    per_city: bool = True
 
     @property
     def one_per_city(self) -> bool:
         """Kiwi answers a premium search with one result per city with nothing at all."""
-        return self.cabin == ECONOMY
+        return self.per_city and self.cabin == ECONOMY
 
     @property
     def label(self) -> str:

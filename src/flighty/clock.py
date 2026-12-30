@@ -1,7 +1,7 @@
 """The current time and the date arithmetic the modules share."""
 
 import time
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 SECONDS_PER_MINUTE = 60
 SECONDS_PER_HOUR = 3600
@@ -14,6 +14,10 @@ def now() -> int:
 
 def today() -> date:
     return date.today()
+
+
+def today_in_utc() -> date:
+    return datetime.now(UTC).date()
 
 
 def days_from_today(days: int) -> date:

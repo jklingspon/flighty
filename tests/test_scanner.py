@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from flighty.analysis.audit import AuditedFare
+from flighty.analysis.audit import MIN_CHECKS, AuditedFare, record_check
 from flighty.clock import days_from_today
 from flighty.providers import (
     AreaRequest,
@@ -34,6 +34,7 @@ from stored import queued_searches
 
 DEPART = "2099-03-10"
 TOKYO = SearchRequest(("SAN",), ("NRT",), DEPART)
+FRANCE_TO_CALIFORNIA = AreaRequest("FR", "SAN,LAX", "2099-03-01", "2099-03-31", nights=(7, 14))
 ARM_MONTH = days_from_today(60).strftime("%Y-%m")
 ADD_GROUP = "INSERT INTO watch_group(name, role, spec) VALUES (?, ?, ?)"
 TIMED_OUT = ProviderError("timed out")
@@ -215,6 +216,7 @@ def test_started_lanes_report_recent_progress(lanes):
         "google-explore",
         "skiplagged",
         "kiwi",
+        "requested",
         "maintenance",
     }
     assert all(lane.ok and lane.quiet_s < LANE_STALLED_AFTER_S for lane in health)
@@ -348,13 +350,14 @@ def test_business_fares_of_a_job_stay_out_of_the_economy_fare_table(app, google)
     assert app.db.scalar("SELECT COUNT(*) FROM fare") == 0
 
 
-def test_a_fare_home_is_kept_as_a_way_back_and_not_as_a_fare_from_home(app, google):
+def test_a_fare_home_is_kept_as_a_way_back_and_can_be_no_deal(app, google):
     home = SearchRequest(("NRT",), ("SAN",), "2099-03-14")
     google.search_outcome = Findings([quote(380.0, "SAN", origin="NRT")], [])
     jobs.enqueue_search(app.db, home, 5.0, "back:NRT|2099-03-14")
     Scanner(app).google_step()
     assert app.db.scalar("SELECT price FROM way_back WHERE away = 'NRT'") == 380.0
-    assert app.db.scalar("SELECT COUNT(*) FROM fare") == 0
+    assert app.db.scalar("SELECT price FROM fare WHERE origin = 'NRT'") == 380.0
+    assert app.db.scalar("SELECT COUNT(*) FROM deal") == 0
 
 
 def test_the_live_price_of_a_collapse_is_written_beside_it(app, google):
@@ -536,6 +539,18 @@ def test_a_business_sweep_through_kiwi_stays_out_of_the_economy_fares(app, kiwi,
     assert app.db.scalar("SELECT COUNT(*) FROM fare") == 0
 
 
+def test_every_third_kiwi_turn_sweeps_fares_home(app, kiwi):
+    watch_tokyo_from_san_diego(app)
+    kiwi.outcome = [quote(300.0, "SAN", source="kiwi", origin="NRT")]
+    scanner = Scanner(app)
+    for _ in range(3):
+        scanner.kiwi_step()
+    homeward = kiwi.requests[2]
+    assert (homeward.origin, homeward.area, homeward.nights) == ("JP", "SAN", None)
+    assert probe_purposes(app)[2] == "homeward"
+    assert app.db.scalar("SELECT price FROM fare WHERE origin = 'NRT'") == 300.0
+
+
 def test_an_area_that_could_not_be_swept_makes_way_for_the_next(app, kiwi):
     kiwi.outcome = TIMED_OUT
     scanner = Scanner(app)
@@ -549,6 +564,59 @@ def test_the_kiwi_lane_is_idle_while_paused_or_without_sentinel_origins(app, kiw
     assert not Scanner(app).kiwi_step()
     app.settings.update({"sentinel.origins": "LAX", "scan.enabled": False})
     assert not Scanner(app).kiwi_step()
+    assert kiwi.requests == []
+
+
+def test_a_requested_area_is_priced_and_stored(app, kiwi):
+    kiwi.outcome = [quote(410.0, "LAX", origin="CDG", source="kiwi")]
+    jobs.enqueue_area_searches(app.db, [FRANCE_TO_CALIFORNIA], "search:1")
+    scanner = Scanner(app)
+    assert [scanner.requested_step(), scanner.requested_step()] == [True, False]
+    assert kiwi.requests == [FRANCE_TO_CALIFORNIA]
+    assert app.db.scalar("SELECT price FROM fare WHERE origin = 'CDG'") == 410.0
+    assert app.db.scalar("SELECT COUNT(*) FROM deal") == 0
+    assert app.db.scalar("SELECT state FROM job WHERE kind = 'area'") == "done"
+
+
+def test_the_cheapest_trips_of_a_requested_area_are_confirmed_once(app, google, kiwi):
+    prices = {"SAN": 420.0, "LAX": 410.0, "SEA": 440.0, "PDX": 430.0}
+    kiwi.outcome = [quote(price, to, origin="CDG") for to, price in prices.items()]
+    twice = [FRANCE_TO_CALIFORNIA, replace(FRANCE_TO_CALIFORNIA, per_city=False)]
+    jobs.enqueue_area_searches(app.db, twice, "search:1")
+    scanner = Scanner(app)
+    assert [scanner.requested_step(), scanner.requested_step()] == [True, True]
+    assert [search.destinations for search in queued_searches(app)] == [
+        ("LAX",),
+        ("SAN",),
+        ("PDX",),
+    ]
+
+
+def test_a_requested_fare_of_a_distrusted_source_is_kept_for_the_search_alone(app, kiwi):
+    for check in range(MIN_CHECKS):
+        wrong = Trip("SAN", "NRT", f"2099-04-{check + 1:02d}")
+        record_check(app.db, AuditedFare("kiwi", 100.0, wrong), live_price=500.0)
+    kiwi.outcome = [quote(40.0, "NRT", source="kiwi")]
+    jobs.enqueue_area_searches(app.db, [FRANCE_TO_CALIFORNIA], "search:1")
+    Scanner(app).requested_step()
+    assert app.db.scalar("SELECT price FROM fare WHERE destination = 'NRT'") == 40.0
+    assert app.db.scalar("SELECT COUNT(*) FROM observation") == 0
+    assert app.db.scalar("SELECT COUNT(*) FROM deal") == 0
+
+
+def test_a_refused_area_search_is_asked_again_at_once(app, kiwi, monkeypatch):
+    monkeypatch.setattr(scanner_module, "AREA_RETRY_WAIT_S", 0)
+    kiwi.outcome = ProviderError("kiwi: Something went wrong.")
+    jobs.enqueue_area_searches(app.db, [FRANCE_TO_CALIFORNIA], "search:1")
+    assert Scanner(app).requested_step()
+    assert len(kiwi.requests) == scanner_module.AREA_ATTEMPTS
+    assert job_states(app) == {"search:1": "queued"}
+
+
+def test_requested_areas_wait_while_kiwi_is_blocked(app, kiwi):
+    app.throttles["kiwi"].record_block()
+    jobs.enqueue_area_searches(app.db, [FRANCE_TO_CALIFORNIA], "search:1")
+    assert not Scanner(app).requested_step()
     assert kiwi.requests == []
 
 
@@ -655,7 +723,7 @@ def test_started_lanes_work_through_the_queue_and_end_when_stopped(app, lanes):
     app.google = CrashingGoogle(crashes=0)
     jobs.enqueue_search(app.db, TOKYO, 5.0, "check")
     lanes.start()
-    assert len(lane_threads()) == 5
+    assert len(lane_threads()) == 6
     assert app.google.answered.wait(LANE_WAIT_S)
     lanes.stop()
     assert lane_threads() == []

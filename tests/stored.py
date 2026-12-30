@@ -7,7 +7,7 @@ from factories import stored_fare
 from flighty.app import App
 from flighty.db import insert_into, named
 from flighty.db.rows import Fare
-from flighty.providers import SearchRequest
+from flighty.providers import AreaRequest, SearchRequest
 from flighty.scan import jobs
 
 STORE_FARE = insert_into(Fare.TABLE, Fare.column_names())
@@ -25,5 +25,16 @@ def store_row(app: App, table: str, **columns: Any) -> int:
 
 
 def queued_searches(app: App) -> list[SearchRequest]:
-    rows = app.db.query("SELECT payload FROM job WHERE state = 'queued' ORDER BY id")
+    rows = app.db.query(
+        "SELECT payload FROM job WHERE state = 'queued' AND kind = 'search' ORDER BY id"
+    )
     return [jobs.search_request_from(json.loads(row["payload"])) for row in rows]
+
+
+def queued_areas(app: App) -> list[AreaRequest]:
+    rows = app.db.query("SELECT payload FROM job WHERE kind = 'area' ORDER BY id")
+    payloads = [json.loads(row["payload"]) for row in rows]
+    return [
+        AreaRequest(**payload | {"nights": payload["nights"] and tuple(payload["nights"])})
+        for payload in payloads
+    ]

@@ -108,6 +108,13 @@ function flightDuration(minutes: number | null): string {
   return `${Math.floor(minutes / MINUTES_PER_HOUR)}h ${twoDigits(minutes % MINUTES_PER_HOUR)}m`;
 }
 
+export function clockAt(t_unix: number): string {
+  return new Date(t_unix * 1000).toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 export function stopsLabel(stops: number | null): string {
   if (stops === null) return MISSING;
   if (stops === 0) return 'nonstop';

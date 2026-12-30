@@ -111,12 +111,24 @@ class RadarFare(Fare, DestinationPlace):
     pass
 
 
+class OneWayPair(BaseModel):
+    """A round trip on two one-way tickets."""
+
+    way_out: RadarFare
+    way_back: RadarFare
+    nights: int
+    price: float
+    price_with_bags: float
+
+
 class FareSearch(BaseModel):
     """The cheapest fares that fit a filter, how many fit, and the live searches under way."""
 
     total: int
     fares: list[RadarFare]
+    one_way_pairs: list[OneWayPair]
     progress: Progress
+    google_paused_until: int
 
 
 class Throwaway(StoredFare, DestinationPlace):

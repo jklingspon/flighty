@@ -9,8 +9,13 @@ import Search from './Search.svelte';
 const T_NOW = Date.UTC(2027, 0, 1);
 const FRONTIER = fare({ origin: 'SAN', price: 33, bag_fee: 120 });
 const ALASKA = fare({ origin: 'LAX', price: 90 });
-const FOUND = { total: 2, fares: [FRONTIER, ALASKA], progress: { queued: 0 } };
-const NOTHING = { total: 0, fares: [], progress: { queued: 0 } };
+const FOUND = {
+  total: 2,
+  fares: [FRONTIER, ALASKA],
+  one_way_pairs: [],
+  progress: { queued: 0, finished: 0 },
+};
+const NOTHING = { ...FOUND, total: 0, fares: [] };
 const SEARCH: Routes = {
   'GET groups': () => [group({ name: 'SoCal' })],
   'GET fares': () => FOUND,
@@ -99,6 +104,27 @@ describe('Search', () => {
     expect(await headersThatSort(pane('fares'))).toContain('nights');
   });
 
+  it('lists round trips on two one-way tickets', async () => {
+    const pair = {
+      way_out: fare({ origin: 'LAX', destination: 'SEA', depart_date: '2027-03-01', price: 90 }),
+      way_back: fare({ origin: 'SEA', destination: 'SAN', depart_date: '2027-03-09', price: 70 }),
+      nights: 8,
+      price: 160,
+      price_with_bags: 230,
+    };
+    await renderSearch('destinations=SEA', {
+      'GET fares': () => ({ ...FOUND, one_way_pairs: [pair] }),
+    });
+    await press(pane('fares'), 'two one-ways from $160');
+    const text = textOf(pane('fares'));
+    expect(text).toContain('LAX > SEA');
+    expect(text).toContain('SEA > SAN');
+    expect(text).toContain('8 nights');
+    expect(text).toContain('+$70 bags');
+    await press(pane('fares'), 'every date');
+    expect(routes(pane('fares'))).toEqual(['SAN > SEA', 'LAX > SEA']);
+  });
+
   it('says when more fares fit than are listed', async () => {
     await renderSearch('', { 'GET fares': () => ({ ...FOUND, total: 3747 }) });
     expect(textOf(pane('fares'))).toContain('the 2 cheapest of 3,747');
@@ -121,7 +147,7 @@ describe('Search', () => {
     const { api } = await renderSearch('destinations=Japan', {
       'POST fares/search': () => ({ queued: 12 }),
     });
-    api.serve('GET fares', () => ({ ...FOUND, progress: { queued: 12 } }));
+    api.serve('GET fares', () => ({ ...FOUND, progress: { queued: 12, finished: 0 } }));
     await press(pane('search'), 'search live');
     await screen.findByText('12 live searches under way');
     expect(api.sent('POST fares/search')[0].body).toMatchObject({ destinations: 'Japan' });
@@ -135,7 +161,37 @@ describe('Search', () => {
   it('says so when there is nothing left to search', async () => {
     await renderSearch('destinations=Japan', { 'POST fares/search': () => ({ queued: 0 }) });
     await press(pane('search'), 'search live');
-    await screen.findByText('every date here was priced in the last day');
+    await screen.findByText('there is no date to search in this period');
+  });
+
+  it('searches live by itself when no stored fare fits', async () => {
+    const { api } = await renderSearch('origins=EDI&destinations=LAX', {
+      'GET fares': () => NOTHING,
+      'POST fares/search': () => ({ queued: 30 }),
+    });
+    await waitFor(() => {
+      expect(api.sent('POST fares/search')).toHaveLength(1);
+    });
+    expect(api.sent('POST fares/search')[0].body).toMatchObject({ origins: 'EDI' });
+  });
+
+  it('does not repeat a live search that found nothing', async () => {
+    const { api } = await renderSearch('destinations=LAX', {
+      'GET fares': () => ({ ...NOTHING, progress: { queued: 0, finished: 30 } }),
+    });
+    expect(textOf(pane('fares'))).toContain('Neither the stored fares nor a live search');
+    expect(api.sent('POST fares/search')).toHaveLength(0);
+  });
+
+  it('says how long Google is paused', async () => {
+    await renderSearch('destinations=LAX', {
+      'GET fares': () => ({
+        ...FOUND,
+        progress: { queued: 40, finished: 0 },
+        google_paused_until: T_NOW / 1000,
+      }),
+    });
+    await screen.findByText(/40 searches left, Google is paused until \d+:\d\d [AP]M/);
   });
 
   it('needs a destination for a live search', async () => {

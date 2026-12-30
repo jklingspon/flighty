@@ -64,10 +64,20 @@ export type Fare = FlightDetails &
 
 export type RadarFare = Fare & DestinationPlace;
 
+export type OneWayPair = {
+  way_out: RadarFare;
+  way_back: RadarFare;
+  nights: number;
+  price: number;
+  price_with_bags: number;
+};
+
 export type FareSearch = {
   total: number;
   fares: RadarFare[];
-  progress: { queued: number };
+  one_way_pairs: OneWayPair[];
+  progress: { queued: number; finished: number };
+  google_paused_until: number;
 };
 
 export type Throwaway = RadarFare & { one_way_price: number; seen_at: number };

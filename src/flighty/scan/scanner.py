@@ -26,6 +26,7 @@ from flighty.scan import (
     bookings,
     flight_log,
     hidden_trips,
+    homeward,
     hunts,
     intake,
     jobs,
@@ -46,7 +47,7 @@ from flighty.scan.arms import (
     pick_dates,
     record_outcome,
 )
-from flighty.scan.ingest import IngestReport, ingest_hidden
+from flighty.scan.ingest import IngestReport, ingest_hidden, store_unconfirmed
 from flighty.scan.maintenance import Maintenance
 from flighty.scan.probe import (
     Probe,
@@ -60,12 +61,17 @@ from flighty.scan.probe import (
 from flighty.scan.verification import best_quote, verify_next_deal
 
 logger = logging.getLogger(__name__)
+REQUESTED_LANE = "requested"
 IDLE_WAIT_S = 5.0
+REQUESTED_IDLE_WAIT_S = 1.0
+AREA_ATTEMPTS = 4
+AREA_RETRY_WAIT_S = 3.0
 MAX_THROTTLE_WAIT_S = 2.0
 STOP_WAIT_S = 10.0
 ARM_REFRESH_S = 600
 SWEEP_TURNS_PER_ARM = 3
 GOOGLE_TURNS_PER_ARM = 4
+KIWI_TURNS_PER_SWEEP_HOME = 3
 LANE_STALLED_AFTER_S = 900.0
 SEARCH_RECORDERS = (
     sentinel.record,
@@ -100,6 +106,7 @@ class Scanner:
         self._arms_lock = threading.Lock()
         self._maintenance = Maintenance(app)
         self._google_turns = 0
+        self._kiwi_turns = 0
         self._explore_turns = 0
         self._skiplagged_turns = 0
         self._t_last_progress: dict[str, float] = {}
@@ -110,6 +117,7 @@ class Scanner:
             EXPLORE_LANE: self.explore_step,
             "skiplagged": self.skiplagged_step,
             HORIZON_SOURCE: self.kiwi_step,
+            REQUESTED_LANE: self.requested_step,
             "maintenance": self._maintenance.step,
         }
         for name, step in steps.items():
@@ -188,6 +196,9 @@ class Scanner:
         app = self._app
         if not app.settings.get("scan.enabled"):
             return False
+        self._kiwi_turns += 1
+        if self._kiwi_turns % KIWI_TURNS_PER_SWEEP_HOME == 0 and self._sweep_homeward():
+            return True
         home_slots, gateway_slots = area_sweep.slots(app), area_sweep.gateway_slots(app)
         slot = sentinel.next_slot(app.db, home_slots + gateway_slots)
         if slot is None:
@@ -205,6 +216,32 @@ class Scanner:
             intake.absorb(app, findings)
         return True
 
+    def _sweep_homeward(self) -> bool:
+        app = self._app
+        slot = sentinel.next_slot(app.db, homeward.slots(app))
+        if slot is None:
+            return False
+        request = homeward.request_for(app, slot)
+        findings = self._sweep(slot, area_probe(app, request, "homeward"))
+        if findings is not None:
+            store_unconfirmed(app, findings.quotes)
+        return True
+
+    def requested_step(self) -> bool:
+        """Runs the area searches of the search view at once, beside the paced sweeps."""
+        app = self._app
+        job = jobs.next_area_job(app.db)
+        if job is None or app.throttles[HORIZON_SOURCE].is_blocked:
+            return False
+        findings = self._ask_until_answered(area_probe(app, job.request, _purpose(job.tag)))
+        if findings is not None:
+            intake.absorb(app, findings)
+            store_unconfirmed(app, findings.quotes)
+            jobs.enqueue_confirmations(app.db, findings.quotes, job.request.max_stops, job.tag)
+        jobs.finish_job(app.db, job.id, findings is not None)
+        app.events.publish("job", {"tag": job.tag})
+        return True
+
     def run_arm(self, arm: Arm) -> IngestReport | None:
         app = self._app
         findings = self._prober.run(self._arm_probe(arm))
@@ -219,7 +256,17 @@ class Scanner:
         record_outcome(app.db, arm.id, report.is_hit or hidden_count > 0)
         return report
 
+    def _ask_until_answered(self, probe: Probe) -> Findings | None:
+        """Kiwi refuses some requests that follow one another closely, and answers them later."""
+        for _ in range(AREA_ATTEMPTS):
+            findings = self._prober.run(probe)
+            if findings is not None or self._app.throttles[probe.provider].is_blocked:
+                return findings
+            self._stop.wait(AREA_RETRY_WAIT_S)
+        return None
+
     def _run_lane(self, name: str, step: Step) -> None:
+        idle_wait_s = REQUESTED_IDLE_WAIT_S if name == REQUESTED_LANE else IDLE_WAIT_S
         throttle = self._app.throttles.get(name)
         while not self._stop.is_set():
             wait_s = throttle.seconds_until_ready() if throttle else 0.0
@@ -231,7 +278,7 @@ class Scanner:
             if outcome is not FAILED:
                 self._t_last_progress[name] = time.time()
             if outcome is not WORKED:
-                self._stop.wait(IDLE_WAIT_S)
+                self._stop.wait(idle_wait_s)
 
     def _current_arms(self) -> list[Arm]:
         app = self._app
@@ -349,15 +396,18 @@ class Scanner:
         fallen = bookings.record(app.db, job.tag, findings.flights)
         if fallen:
             app.alerter.announce_cheaper_booking(fallen)
-        if job.request.cabin == ECONOMY and not self._starts_elsewhere(job):
+        if job.request.cabin != ECONOMY:
+            return
+        if _starts_abroad(job.tag):
+            store_unconfirmed(app, findings.quotes)
+        elif not self._starts_elsewhere(job):
             intake.absorb(app, findings)
 
     def _starts_elsewhere(self, job: jobs.SearchJob) -> bool:
         """The fares of these searches do not leave from home, so they are no deals."""
         if job.tag.startswith(sentinel.SENTINEL_TAG):
             return job.request.origins[0] in positioning.gateways(self._app)
-        is_other_ticket = positioning.is_gateway_ticket(job.tag) or bookings.is_booked_trip(job.tag)
-        return is_other_ticket or _starts_abroad(job.tag)
+        return positioning.is_gateway_ticket(job.tag) or bookings.is_booked_trip(job.tag)
 
     def _record_audit(self, audited: AuditedFare, findings: Findings) -> None:
         found = best_quote(findings, audited.trip.origin, audited.trip.destination)

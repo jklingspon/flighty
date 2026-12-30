@@ -17,7 +17,7 @@ BUSINESS = "business"
 def slots(app: App) -> list[Slot]:
     """Economy to every area one way and round trip, and business to the far gateways."""
     origins = sentinel.sweep_origins(app.settings)
-    areas = _continent_weights(app) | _watched_area_weights(app)
+    areas = _continent_weights(app) | watched_area_weights(app)
     economy = [
         Slot(origin, area, ECONOMY, weight, kind)
         for origin in origins
@@ -37,7 +37,7 @@ def gateway_slots(app: App) -> list[Slot]:
     """Economy round trips abroad from the other gateways, swept less often than from home."""
     abroad = {
         area: weight
-        for area, weight in (_continent_weights(app) | _watched_area_weights(app)).items()
+        for area, weight in (_continent_weights(app) | watched_area_weights(app)).items()
         if area not in app.index and area != CONTINENT_NAMES["NA"]
     }
     return [
@@ -52,7 +52,7 @@ def request_for(app: App, slot: Slot) -> AreaRequest:
     stay = (settings.get("trip.min_nights"), settings.get("trip.max_nights"))
     return AreaRequest(
         origin=slot.origin,
-        area=_country_codes(app).get(slot.target, slot.target),
+        area=country_codes(app).get(slot.target, slot.target),
         first_date=days_from_today(settings.get("trip.min_lead_days")).isoformat(),
         last_date=days_from_today(settings.get("trip.horizon_days")).isoformat(),
         nights=stay if slot.kind == ROUND_TRIP else None,
@@ -71,7 +71,7 @@ def _continent_weights(app: App) -> dict[str, float]:
     }
 
 
-def _watched_area_weights(app: App) -> dict[str, float]:
+def watched_area_weights(app: App) -> dict[str, float]:
     """The countries of the enabled destination groups, and single airports in a home country."""
     home_countries = _home_countries(app)
     weights: dict[str, float] = {}
@@ -89,6 +89,6 @@ def _home_countries(app: App) -> set[str]:
     return {origin.country for origin in origins if origin}
 
 
-def _country_codes(app: App) -> dict[str, str]:
+def country_codes(app: App) -> dict[str, str]:
     """Codes keep the country of Georgia apart from the state."""
     return {airport.country: airport.country_code for airport in app.index.all()}

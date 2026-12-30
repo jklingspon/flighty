@@ -8,9 +8,8 @@ from contextlib import contextmanager
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
-from flighty.api import requests, schemas
+from flighty.api import live_search, requests, schemas
 from flighty.api.context import UNPROCESSABLE, ModelRouter, RunningApp
-from flighty.api.fare_search import enqueue_live_searches
 from flighty.app import App
 from flighty.chain import planner
 from flighty.chain.solver import Stay
@@ -47,8 +46,8 @@ def check_fare(app: RunningApp, body: requests.FareCheck) -> schemas.Queued:
 
 @router.post("/api/fares/search")
 def search_live(app: RunningApp, body: requests.FareFilter) -> schemas.Queued:
-    """Queues live searches of the dates the filter covers and no recent search has priced."""
-    return schemas.Queued(queued=enqueue_live_searches(app, body))
+    """Queues live searches of the areas and dates the filter covers."""
+    return schemas.Queued(queued=live_search.enqueue(app, body))
 
 
 @router.post("/api/chains/solve")

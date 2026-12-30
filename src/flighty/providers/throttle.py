@@ -34,6 +34,10 @@ class Throttle:
         """The spacing now in force, between the set interval and MAX_STRETCH times it."""
         return self.min_interval_s * self._stretch
 
+    @property
+    def is_blocked(self) -> bool:
+        return self.blocked_until > time.time()
+
     def seconds_until_ready(self) -> float:
         with self._lock:
             ready_at = max(self._next_allowed, self.blocked_until)

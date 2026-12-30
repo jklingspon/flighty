@@ -105,6 +105,12 @@ def ingest_quotes(app: App, quotes: list[Quote]) -> IngestReport:
     return IngestReport(len(cheapest), new_lows, deal_changes)
 
 
+def store_unconfirmed(app: App, quotes: list[Quote]) -> None:
+    """Keeps fares for the search view alone, with no say in deals and usual prices."""
+    usable = _cheapest_per_key(quote for quote in quotes if _is_usable(app, quote))
+    _store_fares(app, usable, app.scorer.score_quotes(usable), now())
+
+
 def forget_disproved(app: App, deal: Deal) -> None:
     """Drops the cached prices of a trip that a live search did not find."""
     trip = (deal.origin, deal.destination, deal.depart_date, deal.return_date)
@@ -153,6 +159,10 @@ def _new_lows(quotes: list[Quote], stats: dict[Route, RouteStat]) -> int:
 
 def _store(app: App, quotes: list[Quote], scores: list[Score], seen_at: int) -> None:
     app.db.executemany(STORE_OBSERVATION, [named(quote) | {"seen_at": seen_at} for quote in quotes])
+    _store_fares(app, quotes, scores, seen_at)
+
+
+def _store_fares(app: App, quotes: list[Quote], scores: list[Score], seen_at: int) -> None:
     fares = [_live_fare(quote, score, seen_at) for quote, score in zip(quotes, scores, strict=True)]
     app.db.executemany(STORE_FARE, [named(fare) for fare in fares])
 

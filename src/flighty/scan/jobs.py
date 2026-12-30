@@ -5,6 +5,7 @@ import json
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
+from operator import attrgetter
 from typing import TYPE_CHECKING, Any
 
 from flighty.analysis.audit import AuditedFare
@@ -19,7 +20,7 @@ from flighty.clock import (
 from flighty.config import Settings
 from flighty.db import Database, insert_into, named
 from flighty.db.rows import Deal
-from flighty.providers import ECONOMY, Quote, SearchRequest
+from flighty.providers import ECONOMY, AreaRequest, Quote, SearchRequest
 from flighty.scan.trip_length import sample_nights, sweep_lengths
 from flighty.trip import Trip
 
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 
 SEARCH = "search"
 SKIPLAGGED = "skiplagged"
+AREA = "area"
 NEIGHBOR_DAY_OFFSETS = (-3, -2, -1, 1, 2, 3)
 NEIGHBOR_PRIORITY = 5.0
 SWEEP_PRIORITY = 8.0
@@ -37,7 +39,10 @@ FOLLOW_UP_PRIORITY = 2.0
 FOLLOW_UP_TAG_PREFIX = "follow:"
 AUDIT_PRIORITY = 6.0
 AUDIT_TAG_PREFIX = "audit:"
+CONFIRM_PRIORITY = 10.5
 REQUESTED_PRIORITY = 9.5
+CONFIRMED_PER_AREA = 3
+CONFIRMED_PER_SEARCH = 15
 MATCH_PRIORITY = 9.0
 MATCH_TAG_PREFIX = "match:"
 MATCH_CHECK_HOLDS_S = 12 * SECONDS_PER_HOUR
@@ -97,6 +102,13 @@ class SkiplaggedJob:
 
 
 @dataclass(frozen=True)
+class AreaJob:
+    id: int
+    tag: str
+    request: AreaRequest
+
+
+@dataclass(frozen=True)
 class FinishedSearch:
     """A search job that succeeded: its tag, its request and the quotes it found."""
 
@@ -135,6 +147,19 @@ def enqueue_skiplagged(db: Database, origin: str, destination: str, depart_date:
         db.execute(ENQUEUE, named(job))
 
 
+def enqueue_area_searches(db: Database, requests: Iterable[AreaRequest], tag: str) -> None:
+    created_at = now()
+    queued = [
+        NewJob(AREA, json.dumps(asdict(request)), REQUESTED_PRIORITY, tag, created_at)
+        for request in requests
+    ]
+    db.executemany(ENQUEUE, [named(job) for job in queued])
+
+
+def drop_queued(db: Database, tag_prefix: str) -> None:
+    db.execute("DELETE FROM job WHERE state = 'queued' AND tag LIKE ?", (tag_prefix + "%",))
+
+
 def is_queued(db: Database, tag: str) -> bool:
     return bool(db.scalar("SELECT 1 FROM job WHERE tag = ? AND state = 'queued'", (tag,)))
 
@@ -158,6 +183,15 @@ def next_skiplagged_job(db: Database) -> SkiplaggedJob | None:
     if queued is None:
         return None
     return SkiplaggedJob(queued["id"], **json.loads(queued["payload"]))
+
+
+def next_area_job(db: Database) -> AreaJob | None:
+    queued = db.one(NEXT_QUEUED, (AREA, now()))
+    if queued is None:
+        return None
+    payload = json.loads(queued["payload"])
+    stay = tuple(payload["nights"]) if payload["nights"] else None
+    return AreaJob(queued["id"], queued["tag"], AreaRequest(**payload | {"nights": stay}))
 
 
 def finish_job(db: Database, job_id: int, ok: bool) -> None:
@@ -239,6 +273,21 @@ def enqueue_fare_check(db: Database, trip: Trip, max_stops: int) -> int:
         return 0
     enqueue_search(db, _single_route_request(trip, max_stops), REQUESTED_PRIORITY, tag)
     return 1
+
+
+def enqueue_confirmations(db: Database, quotes: list[Quote], max_stops: int, tag: str) -> None:
+    """Live searches of the cheapest trips an area search found, up to a limit per tag."""
+    trips = dict.fromkeys(quote.trip for quote in sorted(quotes, key=attrgetter("price")))
+    wanted = [_single_route_request(trip, max_stops) for trip in trips][:CONFIRMED_PER_AREA]
+    queued = {
+        search_request_from(json.loads(row["payload"]))
+        for row in db.query("SELECT payload FROM job WHERE tag = ? AND kind = ?", (tag, SEARCH))
+    }
+    confirmed = db.scalar(
+        "SELECT COUNT(*) FROM job WHERE tag = ? AND priority = ?", (tag, CONFIRM_PRIORITY)
+    )
+    new = [request for request in wanted if request not in queued]
+    enqueue_searches(db, new[: CONFIRMED_PER_SEARCH - confirmed], CONFIRM_PRIORITY, tag)
 
 
 def enqueue_match_check(db: Database, trip: Trip, max_stops: int) -> int:
