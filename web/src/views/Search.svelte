@@ -55,11 +55,6 @@
     history.replaceState(null, '', hrefTo('search', lastQuery));
   }
 
-  function applyFields(): void {
-    if (isOneDay(filter) !== isOneDay(applied)) filter.per = isOneDay(filter) ? 'flight' : 'date';
-    apply();
-  }
-
   function clear(): void {
     filter = { ...NO_FILTER };
     apply();
@@ -94,7 +89,7 @@
     googlePausedUntil={found.value?.google_paused_until ?? 0}
     {message}
     failure={groups.error || searching.failure}
-    onapply={applyFields}
+    onapply={apply}
     onclear={clear}
     onsearch={searchLive}
   />

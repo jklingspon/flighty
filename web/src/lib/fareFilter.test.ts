@@ -10,7 +10,7 @@ describe('filledIn', () => {
       trip: 'rt',
       min_nights: 7,
       max_stops: 0,
-      per: 'date',
+      per: 'flight',
     });
   });
 });

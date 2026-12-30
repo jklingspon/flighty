@@ -16,7 +16,7 @@ from flighty.providers import LIVE_SOURCE
 from flighty.scan import flight_log, jobs
 from flighty.trip import ECONOMY, KIND_SQL, ONE_WAY
 
-FARES_SHOWN = 500
+FARES_SHOWN = 2000
 WAYS_OUT_PAIRED = 300
 ONE_WAYS_READ = 5000
 NIGHTS = "julianday(return_date) - julianday(depart_date)"

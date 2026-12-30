@@ -45,7 +45,7 @@ afterEach(async () => {
 describe('Search', () => {
   it('starts with every round trip from home, cheapest first', async () => {
     const { lastQuery } = await renderSearch();
-    expect(lastQuery()).toEqual({ trip: 'rt', per: 'date' });
+    expect(lastQuery()).toEqual({ trip: 'rt', per: 'flight' });
     expect(routes(pane('fares'))).toEqual(['SAN > SEA', 'LAX > SEA']);
     expect(textOf(pane('fares'))).toContain('2 found');
   });
@@ -63,7 +63,7 @@ describe('Search', () => {
         trip: 'rt',
         depart_to: '2027-04-02',
         min_nights: '7',
-        per: 'date',
+        per: 'flight',
       });
     });
     expect(location.hash).toContain('destinations=Japan');
@@ -144,7 +144,7 @@ describe('Search', () => {
     const between = within(pane('fares')).getByRole('link', { name: 'MAD > BCN' });
     expect(between.getAttribute('href')).toBe(
       '#/search/origins=MAD&destinations=BCN&trip=ow' +
-        '&depart_from=2027-03-02&depart_to=2027-03-15&per=date',
+        '&depart_from=2027-03-02&depart_to=2027-03-15&per=flight',
     );
   });
 
@@ -198,20 +198,15 @@ describe('Search', () => {
     expect(api.sent('POST fares/search')[0].body).toMatchObject({ origins: 'EDI' });
   });
 
-  it('lists every flight of a single day and searches it live', async () => {
-    const { api, lastQuery } = await renderSearch('origins=MAN&destinations=LAX&trip=ow', {
+  it('searches a single day live even when some of its fares are stored', async () => {
+    const { api } = await renderSearch('origins=MAN&destinations=LAX&trip=ow', {
       'POST fares/search': () => ({ queued: 6 }),
     });
     expect(api.sent('POST fares/search')).toHaveLength(0);
     await enter(screen.getByLabelText('earliest departure'), '2026-12-31');
     await enter(screen.getByLabelText('latest departure'), '2026-12-31');
     await waitFor(() => {
-      expect(lastQuery()).toMatchObject({ per: 'flight' });
       expect(api.sent('POST fares/search')).toHaveLength(1);
-    });
-    await enter(screen.getByLabelText('latest departure'), '2027-01-31');
-    await waitFor(() => {
-      expect(lastQuery()).toMatchObject({ per: 'date' });
     });
   });
 

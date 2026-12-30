@@ -27,7 +27,7 @@ export const NO_FILTER: FareFilter = {
   max_stops: null,
   max_hours: null,
   weekdays: '',
-  per: 'date',
+  per: 'flight',
 };
 export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const NUMERIC_FIELDS = ['min_nights', 'max_nights', 'max_price', 'max_stops', 'max_hours'];

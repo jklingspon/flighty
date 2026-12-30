@@ -12,9 +12,9 @@
   type PairListing = { label: string; pairs: OneWayPair[] };
 
   const LISTINGS: { per: Per; label: string }[] = [
+    { per: 'flight', label: 'every flight' },
     { per: 'date', label: 'cheapest per date' },
     { per: 'destination', label: 'best per destination' },
-    { per: 'flight', label: 'every flight' },
   ];
 
   let {

@@ -186,16 +186,16 @@ take four fields.
 
 The list has five forms.
 
-- `cheapest per date` shows one fare for each route and date.
-- `best per destination` lists each airport once.
 - `every flight` shows all flights seen in the last two days, dear ones included.
+- `cheapest per date` shows one fare for each route and date, and hides the other flights.
+- `best per destination` lists each airport once.
 - `two one-ways` and `back from another city` combine separate tickets.
 
-The list holds the 500 cheapest fares, and its heading counts all that fit. A stop or time limit
+The list holds the 2,000 cheapest fares, and its heading counts all that fit. A stop or time limit
 leaves out fares whose flight details are unknown.
 
 To see the flights of one day, enter the same date in both fields of `leaving between`. The view
-then changes to `every flight` and starts a live search. Skiplagged lists about 100 flights of a
+then starts a live search. Skiplagged lists about 100 flights of a
 route at once, and Kiwi is asked for its cheapest nonstop, one-stop and other flights.
 
 A departure is printed in the local time of its airport with the time zone, such as 9:05am GMT for
