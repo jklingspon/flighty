@@ -174,9 +174,10 @@ Google requests used today against the daily budget.
 ![Search view](docs/screenshots/search.png)
 
 Every stored fare that has not expired, by place, departure date, nights, price, stops, length of the
-outbound flight and weekday. A place is an airport code, a city, a country, a continent or the name of one of your
-groups. A blank field sets no limit. The filters are kept in the address, so a search can be
-bookmarked.
+outbound flight and weekday. A place is an airport code, a city, a state or province, a country, a
+continent or the name of one of your groups. Everyday names such as Britain, Holland or Heathrow
+work, and accents can be left out. A blank field sets no limit. The filters are kept in the address,
+so a search can be bookmarked.
 
 The cheapest round trips from Southern California to Japan in the next 3 months, for a week or more,
 take four fields.
@@ -186,10 +187,24 @@ take four fields.
 `best per destination` lists each airport once. The list holds the 500 cheapest fares, and its
 heading counts all that fit. A stop or time limit leaves out fares whose flight details are unknown.
 
-Stored fares cover the dates that scans have reached. `search live` fills the gaps. It takes up to
-40 of the dates that fit and have no live price from the last day, searches each one on Google
-Flights, and adds the fares to the list as they arrive. That takes about 5 minutes. Pressing it again takes other dates. It needs a destination, and it searches the 7 airports
-per side that have the most stored fares.
+`two one-ways` lists the 100 cheapest round trips made of two one-way tickets, with a booking link
+for each. The way back leaves from the same city and lands at any of the origins. The button shows
+the lowest total, to compare with the round trips on one ticket.
+
+A live search asks for current prices. It starts by itself when no stored fare fits, and
+`search live` starts it for any filter that names a destination. It has three steps.
+
+1. Kiwi prices the whole period and then each month of it, up to 30 requests. Countries and
+   continents are asked for as a whole. A round trip is priced on one ticket, one way out and one
+   way back. The first fares appear within seconds.
+2. Google Flights prices up to 15 of the cheapest trips again, which takes about 2 minutes. A price
+   from Google replaces the one from Kiwi.
+3. Google Flights prices 20 more dates, for airlines that Kiwi lacks. Pressing `search live` again
+   takes other dates. One Google search takes 7 airports per side, large airports first.
+
+The `seen` column names the source of each price. A Kiwi price that Google has not confirmed can be
+too low, so press `check` before you book. A new live search replaces the one still waiting. While
+Google refuses requests, the view says until when it is paused and Kiwi goes on.
 
 ### 3 Radar
 
@@ -234,7 +249,7 @@ GATEWAYS), and round trips that cost less than the one-way on the same day.
 
 Origin groups, destination groups with a priority, watch rules, booked trips (see BOOKED TRIPS) and
 every setting. A field saves when the cursor leaves it, and a change takes effect without a restart.
-A group is a comma-separated list of airport codes, cities, countries or continents, for example
+A group is a comma-separated list of airport codes, cities, states, countries or continents, for example
 `YVR, SEA, BLI`, `Japan` or `Europe`.
 
 ### 8 System
@@ -297,7 +312,8 @@ its route, dates and cabin.
 Every hour flighty re-prices two stored fares per trip type from each source other than Google
 search. The System view lists the share that matched over the last 7 days. A source that quotes
 below the live price in more than 20% of at least 8 checks is excluded until its rate recovers
-(`audit.min_match_rate`).
+(`audit.min_match_rate`). Its fares then open no deal and move no typical price. They are kept only
+when a live search or a sweep of fares home finds them.
 
 ## SCORING
 
@@ -364,6 +380,10 @@ Kiwi sweep, because a mistake fare is among the cheapest fares of its continent.
 scanning requests to Explore and to Skiplagged go to the sentinel. An Explore cycle takes 20 minutes
 to an hour when Explore answers. A Skiplagged cycle of 108 slots takes about an hour at one request
 every 20 seconds.
+
+Every third Kiwi request looks for fares home. It asks for one-way fares from a watched country or
+airport to all your origins, for one quarter of the horizon at a time. These fares are kept for the
+Search view and for the trips on two one-way tickets there. They cannot become deals.
 
 Refusals come in runs. After the second refusal in a row the spacing between Explore requests
 grows by half, up to three times the base interval, and it shrinks by a fifth after each answer.
@@ -547,14 +567,14 @@ lows, main airports and slices not visited for a while.
 
 Searches that something else asked for wait in a priority queue. Every fourth Google request is a
 slice, and the others come from the queue while it holds any. Searches of
-priority 9.5 and above never wait for a slice, so what you ask for in the interface starts within
-seconds. A search that gets no answer is tried again after 10 minutes and dropped after the third
+priority 9.5 and above never wait for a slice. A search that gets no answer is tried again after 10 minutes and dropped after the third
 attempt. A search still waiting after 3 days is dropped too.
 
 | Priority | Search |
 |---|---|
+| 10.5 | Cheapest trips of a live search |
 | 10 | Published deal check, collapse confirmation |
-| 9.5 | Live search from the Search view, check requested from a fare row |
+| 9.5 | Other dates of a live search, check requested from a fare row |
 | | Re-check of a live deal |
 | 9 | Live price of a cached fare that a watch rule wants |
 | 8 | Date sweep of a route |
