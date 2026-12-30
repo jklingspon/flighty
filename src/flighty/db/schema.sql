@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS airport (
     continent TEXT NOT NULL,
     lat REAL NOT NULL,
     lon REAL NOT NULL,
-    size TEXT NOT NULL
+    size TEXT NOT NULL,
+    region TEXT NOT NULL DEFAULT ''
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS watch_group (

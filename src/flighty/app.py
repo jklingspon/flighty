@@ -71,6 +71,6 @@ def build_app(env: Env) -> App:
 
 
 def _ensure_reference_data(db: Database, env: Env) -> None:
-    if not db.scalar("SELECT COUNT(*) FROM airport"):
+    if not db.scalar("SELECT COUNT(*) FROM airport WHERE region != ''"):
         import_reference_data(db, env.data_dir / "ref")
     seed_default_groups(db)

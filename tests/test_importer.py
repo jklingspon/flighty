@@ -40,7 +40,8 @@ def imported_airports(app, cache_dir) -> AirportIndex:
 def test_reference_files_are_downloaded_once_and_kept(app, cache_dir, download):
     assert import_reference_data(app.db, cache_dir) == len(COMMERCIAL_AIRPORTS)
     assert import_reference_data(app.db, cache_dir) == len(COMMERCIAL_AIRPORTS)
-    assert download.addresses == [f"{SOURCE_BASE}/countries.csv", f"{SOURCE_BASE}/airports.csv"]
+    names = ("countries.csv", "regions.csv", "airports.csv")
+    assert download.addresses == [f"{SOURCE_BASE}/{name}" for name in names]
     assert (cache_dir / "airports.csv").read_text() == FILES["airports.csv"]
 
 
@@ -67,7 +68,8 @@ def test_an_airport_is_stored_with_its_place_and_size(app, cache_dir, download):
     san_diego = imported_airports(app, cache_dir).get("SAN")
     assert (san_diego.name, san_diego.city) == ("San Diego Intl", "San Diego")
     assert (san_diego.country_code, san_diego.country) == ("US", "United States")
-    assert (san_diego.continent, san_diego.size) == ("NA", "large")
+    assert (san_diego.continent, san_diego.region) == ("NA", "California")
+    assert san_diego.size == "large"
     assert (san_diego.lat, san_diego.lon) == (32.73, -117.19)
 
 
@@ -80,6 +82,10 @@ def test_the_city_is_the_metro_name_then_the_town_then_the_airport_name(app, cac
 
 def test_a_country_missing_from_the_country_file_keeps_its_code(app, cache_dir, download):
     assert imported_airports(app, cache_dir).get("PRN").country == "XK"
+
+
+def test_an_airport_in_an_unlisted_region_is_kept_without_one(app, cache_dir, download):
+    assert imported_airports(app, cache_dir).get("OKD").region == ""
 
 
 def test_medium_and_small_airports_keep_their_size(app, cache_dir, download):
@@ -100,7 +106,7 @@ def test_a_failed_download_keeps_the_stored_airports_and_caches_nothing(
 def test_a_broken_airport_row_stores_nothing(app, cache_dir, download):
     write_reference_files(cache_dir)
     with (cache_dir / "airports.csv").open("a") as airports_file:
-        airports_file.write("large_airport,No Position,north,west,EU,FR,Paris,yes,XPO\n")
+        airports_file.write("large_airport,No Position,north,west,EU,FR,FR-IDF,Paris,yes,XPO\n")
     with pytest.raises(ValueError, match="north"):
         import_reference_data(app.db, cache_dir)
     assert "LAX" in AirportIndex.load(app.db)

@@ -54,9 +54,10 @@ METRO_NAMES = {
 
 
 def import_reference_data(db: Database, cache_dir: Path) -> int:
-    countries = _country_names(_fetch_csv(cache_dir, "countries.csv"))
+    countries = _names_by_code(_fetch_csv(cache_dir, "countries.csv"))
+    regions = _names_by_code(_fetch_csv(cache_dir, "regions.csv"))
     airports = [
-        _airport(record, countries)
+        _airport(record, countries, regions)
         for record in _fetch_csv(cache_dir, "airports.csv")
         if _is_commercial(record)
     ]
@@ -78,7 +79,7 @@ def _fetch_csv(cache_dir: Path, filename: str) -> list[CsvRecord]:
         return list(csv.DictReader(handle))
 
 
-def _country_names(records: list[CsvRecord]) -> dict[str, str]:
+def _names_by_code(records: list[CsvRecord]) -> dict[str, str]:
     return {record["code"]: record["name"] for record in records}
 
 
@@ -89,7 +90,7 @@ def _is_commercial(record: CsvRecord) -> bool:
     return has_code and is_scheduled and known_continent and record["type"] in SIZE_BY_TYPE
 
 
-def _airport(record: CsvRecord, countries: dict[str, str]) -> Airport:
+def _airport(record: CsvRecord, countries: dict[str, str], regions: dict[str, str]) -> Airport:
     iata = record["iata_code"]
     country_code = record["iso_country"]
     return Airport(
@@ -102,4 +103,5 @@ def _airport(record: CsvRecord, countries: dict[str, str]) -> Airport:
         lat=float(record["latitude_deg"]),
         lon=float(record["longitude_deg"]),
         size=SIZE_BY_TYPE[record["type"]],
+        region=regions.get(record["iso_region"], ""),
     )

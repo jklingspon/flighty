@@ -32,6 +32,7 @@ class Airport(TableRow):
     lat: float
     lon: float
     size: str
+    region: str = ""
 
 
 class AirportIndex:
