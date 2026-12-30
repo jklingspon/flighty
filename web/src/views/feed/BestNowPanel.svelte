@@ -108,7 +108,7 @@
     border-bottom: none;
   }
   .airlines {
-    max-width: 26ch;
+    max-width: 20ch;
     overflow: hidden;
     text-overflow: ellipsis;
   }
