@@ -1,7 +1,9 @@
 """Skiplagged's site endpoints: fares to anywhere and hidden-city itineraries."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from http import HTTPStatus
+from itertools import pairwise
 
 from curl_cffi import requests
 
@@ -20,17 +22,21 @@ BASE_URL = "https://skiplagged.com/api"
 BLOCKING_STATUS_CODES = {HTTPStatus.FORBIDDEN, HTTPStatus.TOO_MANY_REQUESTS}
 TIMEOUT_S = 40
 CENTS = 100
+CLOCK_FORMAT = "%H:%M"
 PASSENGERS = {"counts[adults]": 1, "counts[children]": 0}
 
 
 @dataclass(frozen=True)
 class Offer:
-    """One priced itinerary of a search, as the airports it passes through."""
+    """One priced itinerary of a search, with the airports it passes through."""
 
     path: list[str]
     price: float
     carrier: str | None
     duration_min: int | None
+    layovers: str
+    t_depart: str
+    flight_numbers: str
 
 
 class Skiplagged:
@@ -103,12 +109,25 @@ def _offers(payload: JsonObject) -> list[Offer]:
 
 
 def _offer(itinerary: JsonObject, flight: JsonObject) -> Offer:
+    segments = flight["segments"]
     return Offer(
         path=_path(flight),
         price=itinerary["one_way_price"] / CENTS,
-        carrier=flight["segments"][0].get("airline"),
+        carrier=segments[0].get("airline"),
         duration_min=int(flight.get("duration", 0) / SECONDS_PER_MINUTE) or None,
+        layovers=",".join(_layover(*stop) for stop in pairwise(segments)),
+        t_depart=_moment(segments[0], "departure").strftime(CLOCK_FORMAT),
+        flight_numbers=" ".join(f"{leg['airline']}{leg['flight_number']}" for leg in segments),
     )
+
+
+def _layover(arriving: JsonObject, departing: JsonObject) -> str:
+    waiting = _moment(departing, "departure") - _moment(arriving, "arrival")
+    return f"{arriving['arrival']['airport']}:{int(waiting.total_seconds() // SECONDS_PER_MINUTE)}"
+
+
+def _moment(segment: JsonObject, end: str) -> datetime:
+    return datetime.fromisoformat(segment[end]["time"])
 
 
 def _json(response: requests.Response) -> JsonObject:
@@ -167,18 +186,19 @@ def _first_layover_in(path: list[str], arrival_airports: set[str]) -> int:
 
 
 def _search_quote(offer: Offer, depart_date: str) -> Quote:
-    layovers = offer.path[1:-1]
     return Quote(
         origin=offer.path[0],
         destination=offer.path[-1],
         depart_date=depart_date,
         return_date="",
         price=offer.price,
-        stops=len(layovers),
+        stops=len(offer.path) - 2,
         carrier=offer.carrier,
         duration_min=offer.duration_min,
-        via=",".join(layovers),
+        via=offer.layovers,
         source=SOURCE,
+        t_depart=offer.t_depart,
+        flight_numbers=offer.flight_numbers,
     )
 
 

@@ -9,16 +9,21 @@ from flighty.providers.skiplagged import BASE_URL, Skiplagged, parse_anywhere, p
 
 DAY = "2099-03-01"
 ANYWHERE = {"trips": [{"city": "LAS", "cost": 1900}]}
-NONSTOP = {
-    "segments": [{"airline": "AS", "departure": {"airport": "SAN"}, "arrival": {"airport": "SEA"}}],
-    "duration": 10800,
-}
-VIA_SEATTLE = {
-    "segments": [
-        {"airline": "AS", "departure": {"airport": "SAN"}, "arrival": {"airport": "SEA"}},
-        {"airline": "AS", "departure": {"airport": "SEA"}, "arrival": {"airport": "PDX"}},
-    ]
-}
+
+
+def segment(airline: str, origin: str, destination: str, first_hour: int) -> dict:
+    """A flight of two hours that leaves on the hour."""
+    leaves, lands = (f"{DAY}T{hour:02}:00:00-08:00" for hour in (first_hour, first_hour + 2))
+    return {
+        "airline": airline,
+        "flight_number": 7,
+        "departure": {"airport": origin, "time": leaves},
+        "arrival": {"airport": destination, "time": lands},
+    }
+
+
+NONSTOP = {"segments": [segment("AS", "SAN", "SEA", 8)], "duration": 10800}
+VIA_SEATTLE = {"segments": [segment("AS", "SAN", "SEA", 8), segment("AS", "SEA", "PDX", 11)]}
 SEARCH = {
     "flights": {"nonstop": NONSTOP},
     "itineraries": {"outbound": [{"flight": "nonstop", "one_way_price": 12000}]},
@@ -139,15 +144,15 @@ def test_a_connection_lists_its_layovers_and_has_no_duration_when_none_is_given(
         "itineraries": {"outbound": [{"flight": "beyond", "one_way_price": 7900}]},
     }
     (quote,) = parse_search(payload, "PDX", DAY).quotes
-    assert (quote.stops, quote.via, quote.duration_min) == (1, "SEA", None)
+    assert (quote.stops, quote.via, quote.duration_min) == (1, "SEA:60", None)
 
 
 def test_the_hidden_city_is_the_first_layover_among_the_arrival_airports():
     long_way = {
         "segments": [
-            {"airline": "UA", "departure": {"airport": "SAN"}, "arrival": {"airport": "LAX"}},
-            {"airline": "UA", "departure": {"airport": "LAX"}, "arrival": {"airport": "SEA"}},
-            {"airline": "UA", "departure": {"airport": "SEA"}, "arrival": {"airport": "PDX"}},
+            segment("UA", "SAN", "LAX", 8),
+            segment("UA", "LAX", "SEA", 11),
+            segment("UA", "SEA", "PDX", 14),
         ]
     }
     payload = {
