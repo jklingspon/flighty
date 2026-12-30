@@ -4,7 +4,7 @@ import random
 from datetime import date, timedelta
 
 from flighty.alerts.rules import WatchRule
-from flighty.analysis.traffic import busiest_for_one_search
+from flighty.analysis.traffic import main_for_one_search
 from flighty.clock import (
     SECONDS_PER_DAY,
     date_pair,
@@ -51,8 +51,8 @@ def advance(db: Database, rule: WatchRule, settings: Settings) -> int:
     if jobs.is_queued(db, tag):
         return 0
     cells = _next_cells(db, rule, settings)[: settings.get("hunt.searches_per_round")]
-    origins = busiest_for_one_search(db, rule.origins, "origin")
-    destinations = busiest_for_one_search(db, rule.destinations, "destination")
+    origins = main_for_one_search(db, rule.origins)
+    destinations = main_for_one_search(db, rule.destinations)
     requests = [
         SearchRequest(origins, destinations, depart_date, return_date, rule.max_stops)
         for depart_date, return_date in cells
@@ -88,7 +88,11 @@ def forget_stale(db: Database) -> None:
 
 
 def coarse_cells(rule: WatchRule, settings: Settings) -> list[Cell]:
-    first, last = _window(rule, settings)
+    return cells_between(rule, *_window(rule, settings))
+
+
+def cells_between(rule: WatchRule, first: date, last: date) -> list[Cell]:
+    """The date pairs the rule allows, on every fifth day of the period."""
     days = [first + timedelta(days=offset) for offset in range((last - first).days + 1)]
     pairs = [
         date_pair(depart, nights) for depart in _grid_days(rule, days) for nights in _stays(rule)

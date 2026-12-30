@@ -1,50 +1,47 @@
-"""Ranks airports by how much is known to fly there."""
+"""Ranks airports by size and traffic."""
 
 from collections.abc import Iterable
 
-from flighty.db import Database
-from flighty.geo import AirportIndex
+from flighty.db import Database, placeholders
 from flighty.providers.google import MAX_AIRPORTS_PER_SIDE
 
 EXPLORE_SOURCE = "google-explore"
 LARGE = "large"
 LISTINGS_PER_AIRPORT = (
-    "SELECT destination AS code, COUNT(*) AS listings FROM observation "
-    "WHERE source = ? GROUP BY destination"
+    "SELECT destination AS code, COUNT(*) AS n FROM observation WHERE source = ? "
+    "GROUP BY destination"
 )
-FARES_PER_AIRPORT = {
-    "origin": "SELECT origin AS code, COUNT(*) AS fares FROM fare GROUP BY origin",
-    "destination": "SELECT destination AS code, COUNT(*) AS fares FROM fare GROUP BY destination",
-}
+FARES_PER_ORIGIN = "SELECT origin AS code, COUNT(*) AS n FROM fare GROUP BY origin"
 
 
-def busiest_first(db: Database, airports: Iterable[str], role: str) -> list[str]:
-    """Most stored fares first, ties in code order. The role is origin or destination."""
-    fare_counts = {row["code"]: row["fares"] for row in db.query(FARES_PER_AIRPORT[role])}
-
-    def fewest_fares_last(code: str) -> tuple[int, str]:
-        return (-fare_counts.get(code, 0), code)
-
-    return sorted(airports, key=fewest_fares_last)
-
-
-def main_airports_first(db: Database, index: AirportIndex, airports: Iterable[str]) -> list[str]:
+def main_airports_first(db: Database, airports: Iterable[str]) -> list[str]:
     """Large airports first, then by how often a search of a whole region has listed each.
 
-    Stored fares would rank an airport by how often flighty itself chose to search it.
+    Regional searches rarely list a home airport, so those follow the number of fares from each.
     """
-    listings = {
-        row["code"]: row["listings"] for row in db.query(LISTINGS_PER_AIRPORT, (EXPLORE_SOURCE,))
-    }
+    codes = list(airports)
+    large = _large_airports(db, codes)
+    listings = _counts(db, LISTINGS_PER_AIRPORT, EXPLORE_SOURCE)
+    fares = _counts(db, FARES_PER_ORIGIN)
 
-    def rank(code: str) -> tuple[bool, int, str]:
-        airport = index.get(code)
-        is_small = airport is None or airport.size != LARGE
-        return (is_small, -listings.get(code, 0), code)
+    def rank(code: str) -> tuple[bool, int, int, str]:
+        return (code not in large, -listings.get(code, 0), -fares.get(code, 0), code)
 
-    return sorted(airports, key=rank)
+    return sorted(codes, key=rank)
 
 
-def busiest_for_one_search(db: Database, airports: Iterable[str], role: str) -> tuple[str, ...]:
-    """As many of the busiest airports as one search accepts."""
-    return tuple(busiest_first(db, airports, role)[:MAX_AIRPORTS_PER_SIDE])
+def main_for_one_search(db: Database, airports: Iterable[str]) -> tuple[str, ...]:
+    """As many of the main airports as one Google search accepts."""
+    return tuple(main_airports_first(db, airports)[:MAX_AIRPORTS_PER_SIDE])
+
+
+def _large_airports(db: Database, codes: list[str]) -> set[str]:
+    rows = db.query(
+        f"SELECT iata FROM airport WHERE size = ? AND iata IN ({placeholders(codes)})",
+        (LARGE, *codes),
+    )
+    return {row["iata"] for row in rows}
+
+
+def _counts(db: Database, sql: str, *params: str) -> dict[str, int]:
+    return {row["code"]: row["n"] for row in db.query(sql, params)}

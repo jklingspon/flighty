@@ -134,12 +134,10 @@ def test_a_region_names_its_wanted_airports(world):
     assert set(subject.destinations) == {"CDG", "LIS", "KEF", "MUC"}
 
 
-def test_a_country_names_its_airports_with_the_most_fares_first(app):
+def test_a_country_names_its_airports(app):
     watch(app, "Japan", "destination", "Japan")
-    store_fares_to(app, "KIX", count=1)
-    store_fares_to(app, "NRT", count=3)
     subject = load_interests(app).subject_of("Seattle to Japan for $300")
-    assert subject == Subject("", ("NRT", "KIX"))
+    assert subject == Subject("", ("KIX", "NRT"))
 
 
 def test_destinations_of_a_disabled_group_are_not_wanted(app):

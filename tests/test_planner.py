@@ -112,7 +112,7 @@ def test_a_place_without_airports_is_refused(app):
 
 def test_a_place_is_searched_from_at_most_seven_airports(app):
     solution = planner.solve(app, chain(home=EVERY_AIRPORT, stops=("CDG",)))
-    assert solution.nodes == [("SAN", "LAX", "SEA", "PDX", "NRT", "KIX", "OKD"), ("CDG",)]
+    assert solution.nodes == [("CDG", "KIX", "LAX", "NRT", "PDX", "SAN", "SEA"), ("CDG",)]
 
 
 def test_a_scan_queues_each_missing_leg_once(app):

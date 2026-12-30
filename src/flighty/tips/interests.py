@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from flighty.analysis.traffic import busiest_for_one_search
+from flighty.analysis.traffic import main_for_one_search
 from flighty.app import App
 from flighty.db import Database
 from flighty.geo import IATA_CODE_LENGTH
@@ -58,7 +58,7 @@ class Interests:
         named = [code for code in self.places.airports_in(text) if code not in self.home]
         wanted = [code for code in named if code in self.wanted]
         airports = wanted or (named if from_home else [])
-        return busiest_for_one_search(self.db, airports, "destination")
+        return main_for_one_search(self.db, airports)
 
 
 def load_interests(app: App) -> Interests:

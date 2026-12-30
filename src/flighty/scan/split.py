@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from operator import attrgetter
 
 from flighty.alerts.rules import WatchRule
-from flighty.analysis.traffic import busiest_for_one_search
+from flighty.analysis.traffic import main_for_one_search
 from flighty.clock import SECONDS_PER_DAY, days_later, now, today
 from flighty.config import Settings
 from flighty.db import Database, named, upsert_into
@@ -92,8 +92,8 @@ def advance(db: Database, index: AirportIndex, rule: WatchRule, settings: Settin
     if not cells:
         return 0
     sides = Sides(
-        origins=busiest_for_one_search(db, rule.origins, "origin"),
-        destinations=busiest_for_one_search(db, rule.destinations, "destination"),
+        origins=main_for_one_search(db, rule.origins),
+        destinations=main_for_one_search(db, rule.destinations),
         hubs=_hubs(index, rule, settings),
     )
     queued = 0

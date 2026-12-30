@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from flighty.analysis.traffic import main_for_one_search
 from flighty.app import App
 from flighty.bags import carry_on_fee, price_with_bag
 from flighty.chain.solver import HOME, Itinerary, Leg, Stay, solve_chain
@@ -13,7 +14,7 @@ from flighty.db.rows import Fare
 from flighty.geo.groups import resolve_spec
 from flighty.links import booking_link
 from flighty.providers import SearchRequest
-from flighty.providers.google import MAX_AIRPORTS_PER_SIDE, airline_name
+from flighty.providers.google import airline_name
 from flighty.scan import jobs
 from flighty.trip import Trip
 
@@ -145,7 +146,7 @@ def scan_missing_legs(app: App, request: ChainRequest) -> int:
 
 def _nodes(app: App, request: ChainRequest) -> list[Node]:
     specs = (request.home_spec, *request.stop_specs)
-    nodes = [resolve_spec(app.index, spec).airports[:MAX_AIRPORTS_PER_SIDE] for spec in specs]
+    nodes = [main_for_one_search(app.db, resolve_spec(app.index, spec).airports) for spec in specs]
     empty = [spec for spec, node in zip(specs, nodes, strict=True) if not node]
     if empty:
         raise UnknownPlaceError(f"no airports found for {', '.join(empty)}")

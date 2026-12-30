@@ -299,7 +299,7 @@ def _gateway_weights(app: App) -> dict[str, float]:
     """The busiest airports of every enabled group, each with the weight of its heaviest group."""
     groups = [group for group in load_groups(app.db, app.index, "destination") if group.enabled]
     wanted = {code for group in groups for code in group.airports}
-    ranked = main_airports_first(app.db, app.index, wanted)
+    ranked = main_airports_first(app.db, wanted)
     per_group = app.settings.get("sentinel.gateways")
     weights: dict[str, float] = {}
     for group in groups:

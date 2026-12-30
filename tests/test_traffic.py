@@ -1,4 +1,4 @@
-from flighty.analysis.traffic import busiest_first, busiest_for_one_search, main_airports_first
+from flighty.analysis.traffic import main_airports_first, main_for_one_search
 from stored import store_fare, store_row
 
 EVERY_AIRPORT = ("CDG", "KIX", "LAX", "NRT", "OKD", "PDX", "SAN", "SEA")
@@ -23,43 +23,25 @@ def list_in_explore(app, destination: str, count: int) -> None:
         )
 
 
-def test_airports_with_more_stored_fares_come_first(app):
-    store_fares(app, "LAX", "NRT", count=3)
-    store_fares(app, "SAN", "NRT", count=1)
-    assert busiest_first(app.db, ["SAN", "SEA", "LAX"], "origin") == ["LAX", "SAN", "SEA"]
+def test_a_large_airport_comes_first_whatever_was_searched(app):
+    store_fares(app, "OKD", "SAN", count=9)
+    list_in_explore(app, "KIX", count=2)
+    list_in_explore(app, "NRT", count=5)
+    ranked = main_airports_first(app.db, ["OKD", "KIX", "CDG", "NRT"])
+    assert ranked == ["NRT", "KIX", "CDG", "OKD"]
 
 
-def test_airports_with_equally_many_fares_are_in_code_order(app):
+def test_airports_no_region_search_lists_follow_the_fares_from_each(app):
+    store_fares(app, "SEA", "NRT", count=1)
     store_fares(app, "SAN", "NRT", count=2)
-    store_fares(app, "LAX", "NRT", count=2)
-    assert busiest_first(app.db, ["SEA", "SAN", "PDX", "LAX"], "origin") == [
-        "LAX",
-        "SAN",
-        "PDX",
-        "SEA",
-    ]
+    assert main_airports_first(app.db, ["LAX", "PDX", "SAN", "SEA"]) == ["SAN", "SEA", "LAX", "PDX"]
 
 
-def test_fares_are_counted_on_the_side_of_the_role(app):
-    store_fares(app, "SAN", "NRT", count=2)
-    store_fares(app, "NRT", "KIX", count=1)
-    assert busiest_first(app.db, ["SAN", "NRT"], "origin") == ["SAN", "NRT"]
-    assert busiest_first(app.db, ["SAN", "NRT", "KIX"], "destination") == ["NRT", "KIX", "SAN"]
-
-
-def test_one_search_takes_the_seven_busiest_airports(app):
-    store_fares(app, "SEA", "NRT", count=2)
-    chosen = busiest_for_one_search(app.db, EVERY_AIRPORT, "origin")
-    assert chosen == ("SEA", "CDG", "KIX", "LAX", "NRT", "OKD", "PDX")
+def test_one_search_leaves_out_the_smallest_airport_past_its_limit(app):
+    list_in_explore(app, "SEA", count=2)
+    chosen = main_for_one_search(app.db, EVERY_AIRPORT)
+    assert chosen == ("SEA", "CDG", "KIX", "LAX", "NRT", "PDX", "SAN")
 
 
 def test_no_airports_give_an_empty_search_side(app):
-    assert busiest_for_one_search(app.db, [], "destination") == ()
-
-
-def test_a_large_airport_comes_first_whatever_was_searched(app):
-    store_fares(app, "SAN", "OKD", count=9)
-    list_in_explore(app, "KIX", count=2)
-    list_in_explore(app, "NRT", count=5)
-    ranked = main_airports_first(app.db, app.index, ["OKD", "KIX", "CDG", "NRT"])
-    assert ranked == ["NRT", "KIX", "CDG", "OKD"]
+    assert main_for_one_search(app.db, []) == ()
