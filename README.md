@@ -184,8 +184,23 @@ take four fields.
 
     from SoCal    to Japan    within the next 3 months    nights from 7
 
-`best per destination` lists each airport once. The list holds the 500 cheapest fares, and its
-heading counts all that fit. A stop or time limit leaves out fares whose flight details are unknown.
+The list has five forms.
+
+- `cheapest per date` shows one fare for each route and date.
+- `best per destination` lists each airport once.
+- `every flight` shows all flights seen in the last two days, dear ones included.
+- `two one-ways` and `back from another city` combine separate tickets.
+
+The list holds the 500 cheapest fares, and its heading counts all that fit. A stop or time limit
+leaves out fares whose flight details are unknown.
+
+To see the flights of one day, enter the same date in both fields of `leaving between`. The view
+then changes to `every flight` and starts a live search. Skiplagged lists about 100 flights of a
+route at once, and Kiwi is asked for its cheapest nonstop, one-stop and other flights.
+
+A departure is printed in the local time of its airport with the time zone, such as 9:05am GMT for
+Manchester and 9:40am PST for Los Angeles. Some small airports have no zone on record. The clock in
+the status bar shows the time zone of your browser.
 
 `two one-ways` lists the 100 cheapest round trips made of two one-way tickets, with a booking link
 for each. The way back leaves from the same city and lands at any of the origins. The button shows
@@ -232,8 +247,8 @@ trips stays blank.
 
 One origin and destination pair. The panes show the cheapest current fares, the usual prices, price
 history, round trips by departure date and length, the cheapest price per trip length, one-way fares
-by departure date, the booking window from the timing model, and the tracked flights of the route with the
-first, lowest and current price of each flight number. `sweep dates` queues searches over the
+by departure date, the booking window from the timing model, and the tracked flights of the route
+with the first, lowest and current price of each flight number. `sweep dates` queues searches over the
 travel horizon for this route.
 
 ### 5 Chains
@@ -304,7 +319,7 @@ block, so during such a run it asks about once an hour.
 
 Prices are base fares for one adult in US dollars. A round-trip price is stored only
 when a round-trip search for that exact date pair returned it. Departure times and flight numbers
-are stored for fares that came from a Google search or from Kiwi. A round-trip fare carries them for the
+are stored for fares that came from a Google search, from Kiwi or from a Skiplagged route search. A round-trip fare carries them for the
 outbound flight only.
 
 A fare from Kiwi links to its booking page at Kiwi. Look for the same flights at the airline before
