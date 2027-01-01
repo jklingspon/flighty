@@ -25,7 +25,9 @@ from flighty.trip import KIND_SQL, ONE_WAY, ROUND_TRIP
 
 MOST_AREA_SEARCHES = 30
 MOST_DATE_SEARCHES = 20
+DAYS_COVERED = 7
 MOST_ROUTES_LISTED = 4
+MOST_LISTINGS = 8
 RECHECKED_PER_LEG = 4
 DAYS_PER_AREA_SEARCH = 30
 CODES_PER_AREA = 15
@@ -74,15 +76,18 @@ def enqueue(app: App, wanted: requests.FareFilter) -> int:
     period = _period(app, wanted)
     areas = _area_searches(app, trip, _areas(app, origins), _areas(app, destinations), period)
     outdated = _outdated_favourites(app, trip, period)
-    dates = _date_searches(app, trip, period)
-    listed_routes = _routes_listed(app, trip) if is_one_day(period) else []
+    first_days = _first_days(trip, period)
+    nearest = _nearest_searches(app, trip, first_days)
+    dates = [search for search in _date_searches(app, trip, period) if search not in nearest]
+    listings = _listings(app, trip, first_days)
     with app.db.transaction():
         jobs.drop_queued(app.db, jobs.REQUESTED_TAG_PREFIX)
         jobs.enqueue_area_searches(app.db, areas, tag)
-        jobs.enqueue_day_listings(app.db, listed_routes, period[0].isoformat(), tag)
+        jobs.enqueue_day_listings(app.db, listings, tag)
+        jobs.enqueue_searches(app.db, nearest, jobs.NEAREST_PRIORITY, tag)
         jobs.enqueue_searches(app.db, outdated, jobs.CONFIRM_PRIORITY, tag)
         jobs.enqueue_searches(app.db, dates, jobs.REQUESTED_PRIORITY, tag)
-    return len(areas) + len(listed_routes) + len(outdated) + len(dates)
+    return len(areas) + len(listings) + len(nearest) + len(outdated) + len(dates)
 
 
 def _as_rule(
@@ -163,12 +168,44 @@ def _stop_limits(period: Period, most_stops: int) -> list[int]:
     return [*range(most_stops, -1, -1)] if is_one_day(period) else [most_stops]
 
 
-def _routes_listed(app: App, trip: WatchRule) -> list[tuple[str, str]]:
-    """The largest airports of both sides, paired with the most important routes first."""
+def _first_days(trip: WatchRule, period: Period) -> list[str]:
+    """The first days of the period on the chosen weekdays."""
+    first, last = period
+    length = min((last - first).days + 1, DAYS_COVERED)
+    days = [first + timedelta(days=offset) for offset in range(length)]
+    weekdays = trip.limits.weekdays
+    return [day.isoformat() for day in days if not weekdays or day.weekday() in weekdays]
+
+
+def _nearest_searches(app: App, trip: WatchRule, days: list[str]) -> list[SearchRequest]:
+    """Every flight out on the first days, which a search for the cheapest dates passes over."""
     origins = main_for_one_search(app.db, trip.origins)
     destinations = main_for_one_search(app.db, trip.destinations)
-    by_rank = sorted(product(range(len(origins)), range(len(destinations))), key=sum)
-    return [(origins[start], destinations[end]) for start, end in by_rank[:MOST_ROUTES_LISTED]]
+    return [SearchRequest(origins, destinations, day, "", trip.max_stops) for day in days]
+
+
+def _listings(app: App, trip: WatchRule, days: list[str]) -> list[jobs.Listing]:
+    """Several routes for a few days, or the busiest route alone for a week."""
+    if not days:
+        return []
+    most_routes = min(MOST_ROUTES_LISTED, MOST_LISTINGS // len(days))
+    routes = _busiest_routes(app, trip)[:most_routes]
+    return [jobs.Listing(*route, day) for route in routes for day in days]
+
+
+def _busiest_routes(app: App, trip: WatchRule) -> list[tuple[str, str]]:
+    """Routes between the main airports, those with the most known flights first."""
+    origins = main_for_one_search(app.db, trip.origins)
+    destinations = main_for_one_search(app.db, trip.destinations)
+    rows = app.db.query(
+        "SELECT origin, destination, COUNT(*) AS n FROM flight "
+        f"WHERE origin IN ({placeholders(origins)}) "
+        f"AND destination IN ({placeholders(destinations)}) GROUP BY origin, destination",
+        (*origins, *destinations),
+    )
+    known_flights = {(row["origin"], row["destination"]): row["n"] for row in rows}
+    routes = list(product(origins, destinations))
+    return sorted(routes, key=lambda route: -known_flights.get(route, 0))
 
 
 def _legs(trip: WatchRule, origin: str, destination: str, period: Period) -> list[Leg]:

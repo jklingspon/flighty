@@ -194,9 +194,8 @@ The list has five forms.
 The list holds the 2,000 cheapest fares, and its heading counts all that fit. A stop or time limit
 leaves out fares whose flight details are unknown.
 
-To see the flights of one day, enter the same date in both fields of `leaving between`. The view
-then starts a live search. Skiplagged lists about 100 flights of a
-route at once, and Kiwi is asked for its cheapest nonstop, one-stop and other flights.
+To see the flights of certain days, enter the first and the last in `leaving between`. The view
+starts a live search by itself for periods of up to a week. For one day, enter the same date twice.
 
 A departure is printed in the local time of its airport with the time zone, such as 9:05am GMT for
 Manchester and 9:40am PST for Los Angeles. Some small airports have no zone on record. The clock in
@@ -213,14 +212,18 @@ total leaves out the way from the first city to the second. A click on that rout
 flights for the days of the trip. To mix two places, name both, for example `Italy, Spain`.
 
 A live search asks for current prices. It starts by itself when no stored fare fits, and
-`search live` starts it for any filter that names a destination. It has three steps.
+`search live` starts it for any filter that names a destination. It has four steps, and the steps of
+different sources run side by side.
 
 1. Kiwi prices the whole period and then each month of it, up to 30 requests. Countries and
    continents are asked for as a whole. A round trip is priced on one ticket, one way out and one
    way back. The first fares appear within seconds.
-2. Google Flights prices up to 15 of the cheapest trips again, which takes about 2 minutes. A price
+2. Google Flights and Skiplagged list the one-way flights out on the first seven days of the period,
+   overnight layovers and dear flights included. Skiplagged gives about 100 flights of a route and
+   day. It covers four routes for one or two days, and the busiest route alone for a week.
+3. Google Flights prices up to 15 of the cheapest trips again, which takes about 2 minutes. A price
    from Google replaces the one from Kiwi.
-3. Google Flights prices 20 more dates, for airlines that Kiwi lacks. Pressing `search live` again
+4. Google Flights prices 20 more dates, for airlines that Kiwi lacks. Pressing `search live` again
    takes other dates. One Google search takes 7 airports per side, large airports first.
 
 The `seen` column names the source of each price. A Kiwi price that Google has not confirmed can be

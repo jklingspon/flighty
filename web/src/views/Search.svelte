@@ -9,7 +9,7 @@
   import {
     filledIn,
     fromQuery,
-    isOneDay,
+    isListedInFull,
     NO_FILTER,
     toQuery,
     type FareFilter,
@@ -44,7 +44,7 @@
   function wasNeverSearched({ question, total, progress }: Answer): boolean {
     const isCurrent = question === toQuery(applied);
     const hasSearches = progress.queued + progress.finished > 0;
-    const isIncomplete = total === 0 || isOneDay(applied);
+    const isIncomplete = total === 0 || isListedInFull(applied);
     return isCurrent && isIncomplete && !hasSearches && question !== lastSearchedUnasked;
   }
 

@@ -198,13 +198,13 @@ describe('Search', () => {
     expect(api.sent('POST fares/search')[0].body).toMatchObject({ origins: 'EDI' });
   });
 
-  it('searches a single day live even when some of its fares are stored', async () => {
+  it('searches a few days live even when some of their fares are stored', async () => {
     const { api } = await renderSearch('origins=MAN&destinations=LAX&trip=ow', {
       'POST fares/search': () => ({ queued: 6 }),
     });
     expect(api.sent('POST fares/search')).toHaveLength(0);
     await enter(screen.getByLabelText('earliest departure'), '2026-12-31');
-    await enter(screen.getByLabelText('latest departure'), '2026-12-31');
+    await enter(screen.getByLabelText('latest departure'), '2027-01-02');
     await waitFor(() => {
       expect(api.sent('POST fares/search')).toHaveLength(1);
     });

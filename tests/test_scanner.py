@@ -639,7 +639,7 @@ def test_a_requested_day_keeps_every_flight_and_leaves_the_hidden_city_board_alo
         for price in range(100, 120)
     ]
     skiplagged.outcome = Findings(flights, [ticketed])
-    jobs.enqueue_day_listings(app.db, [("SAN", "SEA")], DEPART, "search:1")
+    jobs.enqueue_day_listings(app.db, [jobs.Listing("SAN", "SEA", DEPART)], "search:1")
     assert Scanner(app).skiplagged_step()
     assert app.db.scalar("SELECT COUNT(*) FROM flight") == len(flights)
     assert app.db.scalar("SELECT COUNT(*) FROM skiplag") == 0

@@ -40,6 +40,7 @@ FOLLOW_UP_TAG_PREFIX = "follow:"
 AUDIT_PRIORITY = 6.0
 AUDIT_TAG_PREFIX = "audit:"
 REQUESTED_TAG_PREFIX = "search:"
+NEAREST_PRIORITY = 11.0
 CONFIRM_PRIORITY = 10.5
 REQUESTED_PRIORITY = 9.5
 CONFIRMED_PER_AREA = 3
@@ -92,6 +93,15 @@ class SearchJob:
     @property
     def is_urgent(self) -> bool:
         return self.priority >= REQUESTED_PRIORITY
+
+
+@dataclass(frozen=True)
+class Listing:
+    """Every flight of one route on one day."""
+
+    origin: str
+    destination: str
+    depart_date: str
 
 
 @dataclass(frozen=True)
@@ -149,16 +159,12 @@ def enqueue_skiplagged(db: Database, origin: str, destination: str, depart_date:
         db.execute(ENQUEUE, named(job))
 
 
-def enqueue_day_listings(db: Database, routes: Iterable[Route], depart_date: str, tag: str) -> None:
-    """Asks Skiplagged for every flight of the routes on one day."""
+def enqueue_day_listings(db: Database, listings: Iterable[Listing], tag: str) -> None:
+    """Asks Skiplagged for every flight of each route and day."""
     created_at = now()
-    payloads = [
-        {"origin": origin, "destination": destination, "depart_date": depart_date}
-        for origin, destination in routes
-    ]
     queued = [
-        NewJob(SKIPLAGGED, json.dumps(payload), REQUESTED_PRIORITY, tag, created_at)
-        for payload in payloads
+        NewJob(SKIPLAGGED, json.dumps(asdict(listing)), REQUESTED_PRIORITY, tag, created_at)
+        for listing in listings
     ]
     db.executemany(ENQUEUE, [named(job) for job in queued])
 

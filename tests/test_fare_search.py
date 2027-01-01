@@ -10,7 +10,7 @@ from flighty.api import fare_search, live_search
 from flighty.clock import now
 from flighty.providers import AreaRequest, Quote, SearchRequest
 from flighty.scan import flight_log, jobs
-from stored import queued_areas, queued_searches, store_fare, store_row
+from stored import queued_areas, queued_listings, queued_searches, store_fare, store_row
 
 FRIDAY = "2099-03-06"
 SATURDAY = "2099-03-07"
@@ -23,6 +23,11 @@ LATER = (date.today() + timedelta(days=60)).isoformat()
 def client(app):
     store_row(app, "watch_group", name="SoCal", role="origin", spec="SAN, LAX")
     return api_client(app)
+
+
+def days_from(first: str, count: int) -> list[str]:
+    start = date.fromisoformat(first)
+    return [(start + timedelta(days=offset)).isoformat() for offset in range(count)]
 
 
 def prices(client, **wanted) -> list[float]:
@@ -112,8 +117,8 @@ def test_a_live_search_prices_dates_that_fit_the_filter(app, client):
         "max_stops": 1,
     }
     queued = client.post("/api/fares/search", json=wanted).json()["queued"]
-    searches = queued_searches(app)
-    assert queued == len(searches) + len(queued_areas(app))
+    searches = [search for search in queued_searches(app) if search.return_date]
+    assert queued == app.db.scalar("SELECT COUNT(*) FROM job")
     assert searches
     assert client.get("/api/fares", params=wanted).json()["progress"]["queued"] == queued
     assert client.post("/api/fares/search", json=wanted).json()["queued"] == 0
@@ -125,22 +130,42 @@ def test_a_live_search_prices_dates_that_fit_the_filter(app, client):
         assert search.max_stops == 1
 
 
-def test_a_live_search_skips_dates_that_were_priced_today(app, client):
-    wanted = {"destinations": "NRT", "trip": "ow", "depart_from": SOON, "depart_to": SOON}
-    store_fare(app, depart_date=SOON, last_seen=now())
+def test_past_the_first_week_a_live_search_skips_dates_that_were_priced_today(app, client):
+    wanted = {"destinations": "NRT", "trip": "ow", "depart_from": SOON, "depart_to": LATER}
+    for day in days_from(SOON, 31):
+        store_fare(app, depart_date=day, last_seen=now())
     client.post("/api/fares/search", json=wanted)
-    assert queued_searches(app) == []
+    assert [search.depart_date for search in queued_searches(app)] == days_from(SOON, 7)
 
 
-def test_a_live_search_first_checks_the_cheapest_old_prices_again(app, client):
+def test_a_live_search_asks_for_every_flight_of_the_first_week(app, client):
+    client.post("/api/fares/search", json={"origins": "NRT", "destinations": "SoCal"})
+    first_week = days_from(date.today().isoformat(), 7)
+    google = queued_searches(app)[:7]
+    assert [(search.depart_date, search.return_date) for search in google] == [
+        (day, "") for day in first_week
+    ]
+    assert {search.destinations for search in google} == {("LAX", "SAN")}
+    assert [listing.depart_date for listing in queued_listings(app)] == first_week
+
+
+def test_the_route_with_the_most_known_flights_is_listed_first(app, client):
+    flight_log.record(app.db, [replace(nonstop_flight("ZG23", 310), origin="SAN")], now())
+    wanted = {"destinations": "NRT", "depart_from": SOON}
+    client.post("/api/fares/search", json=wanted)
+    assert {listing.origin for listing in queued_listings(app)} == {"SAN"}
+    two_days = wanted | {"depart_to": days_from(SOON, 2)[-1]}
+    client.post("/api/fares/search", json=two_days)
+    assert [listing.origin for listing in queued_listings(app)] == ["SAN", "SAN", "LAX", "LAX"]
+
+
+def test_a_live_search_checks_the_cheapest_old_prices_again(app, client):
     store_fare(app, depart_date=SOON, price=300, last_seen=1)
     store_fare(app, origin="LAX", depart_date=SOON, price=310, last_seen=now())
     client.post("/api/fares/search", json={"destinations": "NRT", "trip": "ow"})
-    first = jobs.next_search_job(app.db)
-    assert first.priority == jobs.CONFIRM_PRIORITY
-    assert first.request == SearchRequest(("SAN",), ("NRT",), SOON, "", 2)
-    checks = "SELECT COUNT(*) FROM job WHERE priority = ?"
-    assert app.db.scalar(checks, (jobs.CONFIRM_PRIORITY,)) == 1
+    rows = app.db.query("SELECT payload FROM job WHERE priority = ?", (jobs.CONFIRM_PRIORITY,))
+    checked = [jobs.search_request_from(json.loads(row["payload"])) for row in rows]
+    assert checked == [SearchRequest(("SAN",), ("NRT",), SOON, "", 2)]
 
 
 def test_the_old_prices_of_both_one_ways_are_checked_for_a_round_trip(app, client):

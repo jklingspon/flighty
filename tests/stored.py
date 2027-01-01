@@ -38,3 +38,10 @@ def queued_areas(app: App) -> list[AreaRequest]:
         AreaRequest(**payload | {"nights": payload["nights"] and tuple(payload["nights"])})
         for payload in payloads
     ]
+
+
+def queued_listings(app: App) -> list[jobs.Listing]:
+    rows = app.db.query(
+        "SELECT payload FROM job WHERE state = 'queued' AND kind = 'skiplagged' ORDER BY id"
+    )
+    return [jobs.Listing(**json.loads(row["payload"])) for row in rows]

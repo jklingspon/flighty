@@ -1,3 +1,4 @@
+import { nightsBetween } from './dates';
 import type { Fare, TripKind } from './types';
 
 export type FareFilter = {
@@ -30,6 +31,7 @@ export const NO_FILTER: FareFilter = {
   per: 'flight',
 };
 export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const DAYS_LISTED_IN_FULL = 7;
 const NUMERIC_FIELDS = ['min_nights', 'max_nights', 'max_price', 'max_stops', 'max_hours'];
 
 export function filledIn(filter: FareFilter): Record<string, string | number> {
@@ -56,8 +58,9 @@ export function toggleWeekday(weekdays: string, day: string): string {
   return chosen.join(', ');
 }
 
-export function isOneDay({ depart_from, depart_to }: FareFilter): boolean {
-  return depart_from !== '' && depart_from === depart_to;
+export function isListedInFull({ depart_from, depart_to }: FareFilter): boolean {
+  const daysAfterFirst = nightsBetween(depart_from, depart_to);
+  return daysAfterFirst >= 0 && daysAfterFirst < DAYS_LISTED_IN_FULL;
 }
 
 export function fareId(fare: Fare): string {
